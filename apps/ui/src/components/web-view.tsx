@@ -2,61 +2,60 @@ import { type FC, useEffect, useRef } from "react";
 import { cn } from "@/utils";
 import { usePlatform } from "@/hooks/use-platform";
 
-interface DivRect {
-  left: number;
-  top: number;
-  width: number;
-  height: number;
-}
-
-const computeRect = (rect: DivRect) => {
-  if (!rect) return { x: 0, y: 0, width: 0, height: 0 };
-  return {
-    x: Math.floor(rect.left),
-    y: Math.floor(rect.top),
-    width: Math.floor(rect.width),
-    height: Math.floor(rect.height),
-  };
-};
-
 interface WebViewProps {
   className?: string;
 }
 
 const WebView: FC<WebViewProps> = ({ className }) => {
   const webviewRef = useRef<HTMLDivElement>(null);
-  const resizeObserver = useRef<ResizeObserver>(null);
-  const rafId = useRef<number>(0);
-
   const { browser } = usePlatform();
 
   useEffect(() => {
-    if (!webviewRef.current) return;
+    const element = webviewRef.current;
+    if (!element) return;
 
-    // Monitor the size of webview elements, throttled to one IPC call per frame
-    resizeObserver.current = new ResizeObserver((entries) => {
-      if (rafId.current) cancelAnimationFrame(rafId.current);
-      rafId.current = requestAnimationFrame(() => {
-        if (!webviewRef.current) return;
-
-        const rect = computeRect(webviewRef.current.getBoundingClientRect());
-        const entry = entries[0];
-        const viewRect = computeRect(entry.contentRect);
-        viewRect.x += rect.x;
-        viewRect.y += rect.y;
-        browser.setBounds(viewRect);
-      });
-    });
-
-    resizeObserver.current.observe(webviewRef.current);
-    browser.show();
+    let frame = 0;
+    let visible = false;
+    let lastBounds = "";
+    const syncBounds = () => {
+      const rect = element.getBoundingClientRect();
+      const x = Math.max(0, Math.ceil(rect.left));
+      const y = Math.max(0, Math.ceil(rect.top));
+      const width = Math.max(0, Math.floor(Math.min(rect.right, window.innerWidth)) - x);
+      const height = Math.max(0, Math.floor(Math.min(rect.bottom, window.innerHeight)) - y);
+      if (!width || !height) {
+        if (visible) browser.hide();
+        visible = false;
+        return;
+      }
+      const key = [x, y, width, height].join(",");
+      if (key !== lastBounds) {
+        browser.setBounds({ x, y, width, height });
+        lastBounds = key;
+      }
+      if (!visible) browser.show();
+      visible = true;
+    };
+    const schedule = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(syncBounds);
+    };
+    const observer = new ResizeObserver(schedule);
+    for (let ancestor: HTMLElement | null = element; ancestor; ancestor = ancestor.parentElement) {
+      observer.observe(ancestor);
+    }
+    window.addEventListener("resize", schedule);
+    window.addEventListener("scroll", schedule, true);
+    schedule();
 
     return () => {
-      if (rafId.current) cancelAnimationFrame(rafId.current);
-      resizeObserver.current?.disconnect();
-      browser.hide();
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      window.removeEventListener("resize", schedule);
+      window.removeEventListener("scroll", schedule, true);
+      if (visible) browser.hide();
     };
-  }, []);
+  }, [browser]);
 
   return <div ref={webviewRef} className={cn(className)} />;
 };

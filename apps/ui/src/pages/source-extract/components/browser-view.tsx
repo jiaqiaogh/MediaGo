@@ -34,6 +34,7 @@ export function BrowserView() {
   const [last, setLast] = useState(40);
   const [batchDownload, setBatchDownload] = useState(true);
   const [progress, setProgress] = useState("");
+  const [sourcesHidden, setSourcesHidden] = useState(false);
   const [running, setRunning] = useState(false);
   const stop = useRef(false);
   const active = useRef(false);
@@ -146,8 +147,8 @@ export function BrowserView() {
     // Loading or Loaded: show the WebView so the native WebContentsView is visible
     if (status === BrowserStatus.Loading || status === BrowserStatus.Loaded) {
       return (
-        <div className="relative h-full w-full flex-1">
-          <WebView className="h-full w-full flex-1" />
+        <div className="relative flex min-h-0 min-w-0 flex-1">
+          <WebView className="min-h-0 min-w-0 flex-1" />
           {status === BrowserStatus.Loading && (
             <div className="absolute inset-0 flex items-center justify-center bg-white/60 dark:bg-black/40">
               <Spin />
@@ -175,8 +176,8 @@ export function BrowserView() {
   });
 
   return (
-    <div className="flex flex-1 flex-col overflow-hidden">
-      <div className="flex flex-wrap items-center gap-2 p-2">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+      <div className="flex shrink-0 flex-wrap items-center gap-2 p-2">
         <input className="min-w-48 flex-1 border px-2" placeholder="网址模板，例如 https://example.com/play/{n}" value={template} disabled={running} onChange={e => setTemplate(e.target.value)} />
         <Button size="sm" disabled={running} onClick={() => setTemplate(url)}>使用当前网址</Button>
         <input type="number" min={1} value={first} disabled={running} onChange={e => setFirst(Number(e.target.value))} className="w-16 border" />
@@ -187,17 +188,24 @@ export function BrowserView() {
         <Button size="sm" disabled={running} onClick={runEpisodes}>开始批量探测</Button>
         {running && <Button size="sm" onClick={() => { stop.current = true; }}>停止探测</Button>}
         <span>{progress}</span>
+        {sources.length > 0 && (
+          <Button size="sm" onClick={() => setSourcesHidden(!sourcesHidden)}>
+            {t(sourcesHidden ? "showSniffedVideos" : "hideSniffedVideos")}
+          </Button>
+        )}
       </div>
-      {!sources.length ? (
-        renderContent()
-      ) : (
-        <Splitter className="flex h-full flex-1 gap-2">
-          <Splitter.Panel>{renderContent()}</Splitter.Panel>
-          <Splitter.Panel min="20%" max="70%" defaultSize={240}>
+      <Splitter className="min-h-0 min-w-0 flex-1">
+        <Splitter.Panel>
+          <div className="flex h-full min-h-0 min-w-0 flex-col">
+            {renderContent()}
+          </div>
+        </Splitter.Panel>
+        {sources.length > 0 && !sourcesHidden && (
+          <Splitter.Panel min="20%" max="60%" defaultSize={240}>
             <BrowserViewPanel onDownload={(item) => void submitSource(item, true)} />
           </Splitter.Panel>
-        </Splitter>
-      )}
+        )}
+      </Splitter>
     </div>
   );
 }

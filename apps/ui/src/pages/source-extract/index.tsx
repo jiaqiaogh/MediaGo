@@ -113,7 +113,7 @@ const SourceExtract: FC<SourceExtractProps> = ({ page = false }) => {
       wrapperClassName={cn({ "p-0 bg-[#EBF0F5] dark:bg-[#141415]": page })}
     >
       <ToolBar page={page} />
-      <div className="flex flex-1 overflow-hidden">
+      <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
         {mode === PageMode.Browser ? <BrowserView /> : <FavoriteList />}
       </div>
     </PageContainer>

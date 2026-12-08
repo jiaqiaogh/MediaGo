@@ -323,7 +323,7 @@ const SettingPage: React.FC = () => {
                 name="closeMainWindow"
               >
                 <Radio.Group>
-                  <Radio value={true}>{t("close")}</Radio>
+                  <Radio value={true}>{t("exitApp")}</Radio>
                   <Radio value={false}>{t("minimizeToTray")}</Radio>
                 </Radio.Group>
               </Form.Item>

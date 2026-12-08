@@ -60,6 +60,7 @@ function getReleaseConfig(): Configuration {
         to: "./preload",
       },
       "./package.json",
+      "!**/*.map",
       "!**/node_modules/**",
       "**/node_modules/@mediago/electron-preload/**",
       "**/node_modules/@mediago/browser-extension/**",
@@ -69,6 +70,7 @@ function getReleaseConfig(): Configuration {
       {
         from: "./app/build/plugin",
         to: "plugin",
+        filter: ["**/*", "!**/*.map"],
       },
       {
         from: "./app/build/bin",
@@ -86,6 +88,7 @@ function getReleaseConfig(): Configuration {
         // resolved by `resolveExtensionDir()` in binaryResolver.ts.
         from: "./app/build/extension",
         to: "extension",
+        filter: ["**/*", "!**/*.map"],
       },
     ],
     win: {

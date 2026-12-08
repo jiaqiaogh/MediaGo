@@ -203,6 +203,13 @@ export function ToolBar({ page }: Props) {
         disabled={!store.url}
         icon={<SendIcon fill={iconColor} />}
       />
+      {store.mode === PageMode.Browser && store.status !== BrowserStatus.Loading && (
+        <IconButton
+          title={t("closeSniffingPage")}
+          onClick={goHome}
+          icon={<CloseIcon fill={iconColor} />}
+        />
+      )}
       {page && (
         <IconButton
           title={t("mergeToMainWindow")}

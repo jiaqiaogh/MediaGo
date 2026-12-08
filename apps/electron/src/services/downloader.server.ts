@@ -39,6 +39,8 @@ export interface DownloadServiceOptions {
 @injectable()
 @provide()
 export class DownloaderServer extends EventEmitter {
+  private runner: ServiceRunner | null = null;
+  private events: ReturnType<MediaGoClient["streamEvents"]> | null = null;
   private serverUrl = "";
   private client: MediaGoClient | null = null;
   private pollingTimer: ReturnType<typeof setInterval> | null = null;
@@ -69,7 +71,12 @@ export class DownloaderServer extends EventEmitter {
       ],
     });
 
+    this.runner = runner;
     await runner.start();
+    if (this.runner !== runner) {
+      await runner.stop();
+      return;
+    }
 
     this.serverUrl = runner.getURL();
 
@@ -79,6 +86,7 @@ export class DownloaderServer extends EventEmitter {
       baseURL: this.serverUrl,
     });
     const events = this.client.streamEvents();
+    this.events = events;
 
     events.on("download-start", (payload) => {
       this.emit("download-start", payload.id);
@@ -103,6 +111,17 @@ export class DownloaderServer extends EventEmitter {
     events.on("config-changed", (payload) => {
       this.emit("config-changed", payload.key, payload.value);
     });
+  }
+
+  async stop(): Promise<void> {
+    const runner = this.runner;
+    this.runner = null;
+    this.events?.close();
+    this.events = null;
+    if (this.pollingTimer) clearInterval(this.pollingTimer);
+    this.pollingTimer = null;
+    this.client = null;
+    await runner?.stop();
   }
 
   async startTask(

@@ -8,7 +8,7 @@ import { handle } from "../core/decorators";
 import { DownloaderServer } from "../services/downloader.server";
 import OverlayDialogService from "../services/overlay-dialog.service";
 import { TYPES } from "../types/symbols";
-import { type IpcMainEvent } from "electron";
+import { BrowserWindow, type IpcMainEvent } from "electron";
 import { inject, injectable } from "inversify";
 import { SniffingHelper } from "../services/sniffing-helper.service";
 import WebviewService from "../services/webview.service";
@@ -84,7 +84,7 @@ export default class WebviewController implements Controller {
 
   @handle(IPC.browser.showDownloadDialog)
   async showDownloadDialog(e: IpcMainEvent, data: DownloadTask[]) {
-    this.overlayDialog.show(data);
+    this.overlayDialog.show(data, BrowserWindow.fromWebContents(e.sender));
   }
 
   @handle(IPC.browser.dismissOverlayDialog)

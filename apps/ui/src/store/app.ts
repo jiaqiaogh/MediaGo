@@ -28,7 +28,7 @@ const initialState: AppStore = {
   allowBeta: false,
   enableDocker: false,
   dockerUrl: "",
-  closeMainWindow: false,
+  closeMainWindow: true,
   apiKey: "",
 };
 

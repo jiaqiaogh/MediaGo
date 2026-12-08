@@ -52,7 +52,7 @@ func defaultAppStore() AppStore {
 		DownloadProxySwitch: false,
 		AutoUpgrade:        true,
 		AllowBeta:          false,
-		CloseMainWindow:    false,
+		CloseMainWindow:    true,
 		AudioMuted:         true,
 		EnableDocker:       false,
 		DockerUrl:          "",

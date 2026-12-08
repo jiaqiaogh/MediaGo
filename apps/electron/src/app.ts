@@ -72,6 +72,27 @@ export default class ElectronApp {
     this.protocol.create();
     this.router.init();
 
+    let stopping = false;
+    let stopped = false;
+    app.on("before-quit", (event) => {
+      if (stopped) return;
+      event.preventDefault();
+      if (stopping) return;
+      stopping = true;
+      const finish = () => {
+        if (stopped) return;
+        stopped = true;
+        app.quit();
+      };
+      const timeout = setTimeout(finish, 8_000);
+      void this.downloaderServer.stop().catch((error) => {
+        this.logger.error("[ElectronApp] Failed to stop Go core service:", error);
+      }).finally(() => {
+        clearTimeout(timeout);
+        finish();
+      });
+    });
+
     // 1. Show the window immediately — must happen regardless of backend status
     await this.vendorInit();
 

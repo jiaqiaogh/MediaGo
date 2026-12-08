@@ -61,6 +61,21 @@ jobs:
         env:
           APP_TD_APPID: ""
 
+      - name: Report Windows package sizes
+        shell: pwsh
+        run: |
+          $unpacked = "apps/electron/release/win-unpacked"
+          if (Test-Path $unpacked) {
+            "Largest unpacked package files:" | Write-Host
+            Get-ChildItem $unpacked -File -Recurse |
+              Sort-Object Length -Descending |
+              Select-Object -First 20 FullName, Length |
+              Format-Table -AutoSize
+          }
+          Get-ChildItem "apps/electron/release/*.exe" |
+            Select-Object Name, Length |
+            Format-Table -AutoSize
+
       - name: Upload Windows EXE artifacts
         uses: actions/upload-artifact@v6
         with:

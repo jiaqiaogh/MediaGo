@@ -59,7 +59,7 @@ export default class MainWindow extends Window {
 
   closeMainWindow = () => {
     const { closeMainWindow } = this.configCache.store;
-    if (closeMainWindow) {
+    if (closeMainWindow !== false) {
       app.quit();
     }
   };

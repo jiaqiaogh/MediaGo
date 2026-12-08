@@ -35,7 +35,7 @@ export default class WebviewService {
   private view: WebContentsView | null = null;
   private blocker?: ElectronBlocker;
   private defaultSession: string;
-  private viewShow = false;
+  private attachedWindow: Electron.BrowserWindow | null = null;
 
   constructor(
     @inject(MainWindow)
@@ -204,15 +204,18 @@ export default class WebviewService {
   }
 
   show() {
-    if (!this.view) return;
-    this.window?.contentView.addChildView(this.view);
-    this.viewShow = true;
+    const window = this.window;
+    if (!this.view || !window || window === this.attachedWindow) return;
+    this.hide();
+    window.contentView.addChildView(this.view);
+    this.attachedWindow = window;
   }
 
   hide() {
-    if (!this.view) return;
-    this.window?.contentView.removeChildView(this.view);
-    this.viewShow = false;
+    if (this.view && this.attachedWindow && !this.attachedWindow.isDestroyed()) {
+      this.attachedWindow.contentView.removeChildView(this.view);
+    }
+    this.attachedWindow = null;
   }
 
   loadURL(url: string) {
@@ -361,7 +364,7 @@ export default class WebviewService {
     if (!this.view) {
       throw new Error(i18n.t("browserViewNotFound"));
     }
-    if (!this.viewShow) {
+    if (!this.attachedWindow || this.attachedWindow.isDestroyed()) {
       return null;
     }
     return this.view.webContents.capturePage();
@@ -387,9 +390,9 @@ export default class WebviewService {
 
   destroyView() {
     if (this.view) {
+      this.hide();
       this.removeViewListeners();
       this.view.webContents.close();
-      this.window?.contentView.removeChildView(this.view);
     }
     this.view = null;
   }
