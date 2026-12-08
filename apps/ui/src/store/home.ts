@@ -14,7 +14,7 @@ type Actions = {
 export const useHomeStore = create<State & Actions>()(
   immer((set) => ({
     page: 0,
-    pageSize: 20,
+    pageSize: 100,
     setPage: (page) => {
       set((state) => {
         state.page = page;

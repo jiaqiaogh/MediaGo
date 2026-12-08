@@ -133,6 +133,7 @@ const HomePage: FC<Props> = ({ filter = DownloadFilter.list }) => {
         current={pagination.page}
         pageSize={pagination.pageSize}
         onChange={handleChangePage}
+        showSizeChanger={false}
         total={total}
       />
 
