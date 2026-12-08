@@ -24,6 +24,7 @@ import {
 } from "antd";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useShallow } from "zustand/react/shallow";
 import PageContainer from "@/components/page-container";
 import { CHECK_UPDATE } from "@/const";
@@ -49,12 +50,14 @@ const SettingPage: React.FC = () => {
   const { dialog, shell, browser, contextMenu, update, on, off, app } =
     usePlatform();
   const { t } = useTranslation();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const { modal, message } = App.useApp();
   const formRef = useRef<FormInstance<AppStore>>(null);
   const settings = useAppStore(useShallow(appStoreSelector));
   const { setAppStore } = useAppStore(useShallow(setAppStoreSelector));
   const { envPath } = useEnvPath();
-  const { message } = App.useApp();
-  const { updateAvailable, updateChecking } = useSessionStore(
+  const { updateAvailable, updateChecking, setUploadChecking } = useSessionStore(
     useShallow(updateSelector),
   );
   const [openUpdateModal, setOpenUpdateModal] = useState(false);
@@ -163,20 +166,48 @@ const SettingPage: React.FC = () => {
   const handleCheckUpdate = useMemoizedFn(async () => {
     tdApp.onEvent(CHECK_UPDATE);
     setOpenUpdateModal(true);
-    await update.check();
+    try {
+      await update.check();
+    } catch {
+      setOpenUpdateModal(false);
+      message.error(t("updateCheckFailed"));
+    } finally {
+      setUploadChecking(false);
+    }
   });
 
   const handleHiddenUpdateModal = useMemoizedFn(() => {
     setOpenUpdateModal(false);
   });
 
-  const handleUpdate = useMemoizedFn(() => {
-    update.startDownload();
+  const handleUpdate = useMemoizedFn(async () => {
+    try {
+      await update.startDownload();
+    } catch {
+      message.error(t("updateDownloadFailed"));
+    }
   });
 
   const handleInstallUpdate = useMemoizedFn(() => {
-    update.install();
+    modal.confirm({
+      title: t("install"),
+      content: t("updateRestartNotice", {
+        defaultValue: "MediaGo will close to install the update and restart automatically.",
+      }),
+      okText: t("install"),
+      cancelText: t("close"),
+      onOk: () => update.install(),
+    });
   });
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    if (isWeb || params.get("checkUpdate") !== "1") return;
+
+    params.delete("checkUpdate");
+    navigate({ search: params.toString() }, { replace: true });
+    void handleCheckUpdate();
+  }, [location.search, navigate, handleCheckUpdate]);
 
   useEffect(() => {
     const onDownloadProgress = (
@@ -575,7 +606,7 @@ const SettingPage: React.FC = () => {
                 <Space wrap>
                   <div>{version}</div>
                   {!isWeb && (
-                    <Badge dot={updateAvailable}>
+                    <Badge dot={updateAvailable} color="#22c55e">
                       <Button type="text" onClick={handleCheckUpdate}>
                         {t("checkUpdate")}
                       </Button>

@@ -1,15 +1,18 @@
 import { provide } from "@inversifyjs/binding-decorators";
 import { i18n } from "../core/i18n";
+import { app } from "electron";
 import isDev from "electron-is-dev";
 import { autoUpdater } from "electron-updater";
 import { inject, injectable } from "inversify";
 import GoConfigCache from "../services/go-config-cache";
 import MainWindow from "../windows/main.window";
 import ElectronLogger from "./ElectronLogger";
+import PortableWindowsUpdater from "./PortableWindowsUpdater";
 
 @injectable()
 @provide()
 export default class UpdateService {
+  private portable: PortableWindowsUpdater | undefined;
   constructor(
     @inject(ElectronLogger)
     private readonly logger: ElectronLogger,
@@ -20,19 +23,25 @@ export default class UpdateService {
   ) {}
 
   async init() {
+    if (process.platform === "win32") {
+      const executable = process.env.PORTABLE_EXECUTABLE_FILE;
+      if (process.arch === "x64" && executable) {
+        this.portable = new PortableWindowsUpdater(app.getVersion(), executable);
+        const check = () => this.manualUpdate().catch((error) => {
+          this.logger.error("Check for MediaGo updates failed", error);
+        });
+        setTimeout(check, 5_000).unref();
+        setInterval(check, 15 * 60_000).unref();
+      }
+      return;
+    }
+
     const { autoUpgrade, allowBeta } = this.configCache.store;
     autoUpdater.disableWebInstaller = true;
     autoUpdater.logger = this.logger.logger;
     autoUpdater.allowPrerelease = allowBeta;
     if (isDev) {
       autoUpdater.forceDevUpdateConfig = true;
-    }
-    if (autoUpgrade) {
-      autoUpdater.autoDownload = true;
-      this.autoUpdate();
-    } else {
-      autoUpdater.autoDownload = false;
-      this.checkForUpdates();
     }
     autoUpdater.on("checking-for-update", () => {
       this.mainWindow.send("update:checking");
@@ -50,6 +59,13 @@ export default class UpdateService {
     autoUpdater.on("update-downloaded", () => {
       this.mainWindow.send("update:downloaded");
     });
+    if (autoUpgrade) {
+      autoUpdater.autoDownload = true;
+      void this.autoUpdate();
+    } else {
+      autoUpdater.autoDownload = false;
+      void this.checkForUpdates();
+    }
   }
 
   async checkForUpdates() {
@@ -78,18 +94,35 @@ export default class UpdateService {
   }
 
   async manualUpdate() {
-    try {
+    if (process.platform !== "win32") {
       await autoUpdater.checkForUpdates();
-    } catch (e) {
-      this.logger.error("Manual update check failed", e);
+      return;
     }
+    if (!this.portable) throw new Error("MediaGo online updates require the Windows x64 portable edition.");
+    this.mainWindow.send("update:checking");
+    const available = await this.portable.check();
+    this.mainWindow.send(available ? "update:available" : "update:notAvailable");
   }
 
   async startDownload() {
-    autoUpdater.downloadUpdate();
+    if (process.platform !== "win32") {
+      await autoUpdater.downloadUpdate();
+      return;
+    }
+    if (!this.portable) throw new Error("MediaGo online updates require the Windows x64 portable edition.");
+    await this.portable.download((percent) => {
+      this.mainWindow.send("update:downloadProgress", { percent });
+    });
+    this.mainWindow.send("update:downloaded");
   }
 
   async install() {
-    autoUpdater.quitAndInstall();
+    if (process.platform !== "win32") {
+      autoUpdater.quitAndInstall();
+      return;
+    }
+    if (!this.portable) throw new Error("MediaGo online updates require the Windows x64 portable edition.");
+    await this.portable.restart();
+    app.quit();
   }
 }

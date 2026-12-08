@@ -215,6 +215,15 @@ export function AppSideBar({ className }: Props) {
         ),
         key: "settings",
       },
+      {
+        label: (
+          <AppMenuItem link="/settings?checkUpdate=1" activeKey={activeKey}>
+            <span>{t("checkUpdate")}</span>
+            <Badge dot={updateAvailable} color="#22c55e" />
+          </AppMenuItem>
+        ),
+        key: "update",
+      },
     ];
   }, [
     activeKey,
@@ -228,7 +237,9 @@ export function AppSideBar({ className }: Props) {
 
   const finalItems = useMemo(() => {
     return items1.filter((i) =>
-      isWeb ? i.key !== "source" && i.key !== "converter" : true,
+      isWeb
+        ? i.key !== "source" && i.key !== "converter" && i.key !== "update"
+        : true,
     );
   }, [items1]);
 

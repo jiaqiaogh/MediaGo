@@ -3,8 +3,12 @@ name: Build MediaGo Custom Windows
 on:
   push:
     branches:
-      - test/development
+      - SourceCode
   workflow_dispatch:
+
+concurrency:
+  group: mediago-windows-release
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -14,6 +18,8 @@ jobs:
     name: Windows x64 EXE
     runs-on: windows-latest
     timeout-minutes: 120
+    permissions:
+      contents: write
     steps:
       - name: Check out exact source
         uses: actions/checkout@v6
@@ -58,10 +64,43 @@ jobs:
       - name: Upload Windows EXE artifacts
         uses: actions/upload-artifact@v6
         with:
-          name: MediaGo-v3.5.0-custom.9-Windows-x64
+          name: MediaGo-Custom-Windows-x64
           path: |
             apps/electron/release/*.exe
             apps/electron/release/*.blockmap
             apps/electron/release/*.yml
           if-no-files-found: error
           retention-days: 14
+
+      - name: Publish Windows portable update
+        if: github.ref == 'refs/heads/SourceCode'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = (Get-Content apps/electron/app/package.json -Raw | ConvertFrom-Json).version
+          if ($version -notmatch '^\d+\.\d+\.\d+-custom\.\d+$') { throw "Invalid custom version." }
+          $tag = "v$version"
+          $existing = gh release list --repo "$env:GITHUB_REPOSITORY" --limit 100 --json tagName,isDraft | ConvertFrom-Json | Where-Object tagName -eq $tag
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($existing -and -not $existing.isDraft) {
+            Write-Host "Release $tag is already published. Increment the app version to publish a new update."
+            exit 0
+          }
+          $portable = @(Get-ChildItem "apps/electron/release/*-portable-*-x64-*.exe")
+          if ($portable.Count -ne 1) { throw "Expected one Windows x64 portable executable." }
+          $output = Join-Path $env:RUNNER_TEMP "mediago-update"
+          New-Item -Path $output -ItemType Directory -Force | Out-Null
+          $exe = Join-Path $output "MediaGo.exe"
+          $checksum = Join-Path $output "SHA256.txt"
+          Copy-Item -LiteralPath $portable[0].FullName -Destination $exe
+          $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  MediaGo.exe" | Set-Content -LiteralPath $checksum -Encoding ascii
+          if (-not $existing) {
+            gh release create $tag --repo "$env:GITHUB_REPOSITORY" --target DownLoad --title "MediaGo $version" --notes "Windows x64 portable. SourceCode commit: $env:GITHUB_SHA" --draft --prerelease
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          gh release upload $tag $exe $checksum --repo "$env:GITHUB_REPOSITORY" --clobber
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          gh release edit $tag --repo "$env:GITHUB_REPOSITORY" --draft=false
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

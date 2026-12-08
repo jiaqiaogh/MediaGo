@@ -162,6 +162,8 @@ export const en = {
   mediagoMedia: "MediaGo download",
   youtubeMedia: "YouTube (yt-dlp)",
   checkUpdate: "Check for updates",
+  updateCheckFailed: "Could not check for updates. Try again.",
+  updateDownloadFailed: "Could not download the update. Try again.",
   allowBetaVersion: "Include beta versions",
   updateModal: "Update",
   update: "Update",

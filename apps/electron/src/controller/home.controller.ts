@@ -82,16 +82,16 @@ export default class HomeController implements Controller {
 
   @handle(IPC.update.check)
   async checkUpdate() {
-    this.updater.manualUpdate();
+    await this.updater.manualUpdate();
   }
 
   @handle(IPC.update.startDownload)
   async startUpdate() {
-    this.updater.startDownload();
+    await this.updater.startDownload();
   }
 
   @handle(IPC.update.install)
   async installUpdate() {
-    this.updater.install();
+    await this.updater.install();
   }
 }
