@@ -47,6 +47,15 @@ jobs:
           go-version: "1.25.0"
           cache-dependency-path: apps/core/go.sum
 
+      - name: Build the native Windows update helper
+        working-directory: apps/core
+        shell: pwsh
+        run: |
+          $helper = Join-Path $env:RUNNER_TEMP "mediago-portable-update.exe"
+          go build -trimpath -ldflags "-s -w -H windowsgui" -o $helper ./cmd/portable-update
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "MEDIAGO_PORTABLE_UPDATE_HELPER=$helper" >> $env:GITHUB_ENV
+
       - name: Verify Windows portable replacement and cleanup
         run: node --experimental-transform-types apps/electron/tests/portable-update.windows.mjs
 
@@ -70,6 +79,8 @@ jobs:
           $version = (Get-Content apps/electron/app/package.json -Raw | ConvertFrom-Json).version
           $portable = @(Get-ChildItem "apps/electron/release/*-portable-*-x64-*.exe")
           if ($portable.Count -ne 1) { throw "Expected one Windows x64 portable executable." }
+          $packagedHelper = Get-Item "apps/electron/release/win-unpacked/resources/bin/mediago-portable-update.exe" -ErrorAction Stop
+          $env:MEDIAGO_PORTABLE_UPDATE_HELPER = $packagedHelper.FullName
           node --experimental-transform-types apps/electron/tests/portable-update.windows.mjs $portable[0].FullName $version
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 

@@ -66,6 +66,7 @@ const SettingPage: React.FC = () => {
   const [updateRunning, setUpdateRunning] = useState(false);
   const updateInProgress = useRef(false);
   const installConfirmOpen = useRef(false);
+  const downloadOfferOpen = useRef(false);
 
   // Mounting all 6 cards + ~25 Form.Items in one render produces a
   // ~300ms long task on navigation (dominated by Ant Design Form.Item
@@ -215,10 +216,28 @@ const SettingPage: React.FC = () => {
     }
   });
 
+  const showDownloadOffer = useMemoizedFn(() => {
+    if (downloadOfferOpen.current || updateInProgress.current || installConfirmOpen.current) return;
+    downloadOfferOpen.current = true;
+    setOpenUpdateModal(false);
+    const version = useSessionStore.getState().updateVersion;
+    modal.confirm({
+      title: version ? `${t("updateAvailable")} · ${version}` : t("updateAvailable"),
+      content: t("updatePrompt"),
+      okText: t("update"),
+      cancelText: t("updateLater"),
+      afterClose: () => {
+        downloadOfferOpen.current = false;
+      },
+      onOk: () => {
+        void handleUpdate();
+      },
+    });
+  });
+
   const handleCheckUpdate = useMemoizedFn(async () => {
-    if (updateInProgress.current || installConfirmOpen.current) return;
+    if (downloadOfferOpen.current || updateInProgress.current || installConfirmOpen.current) return;
     tdApp.onEvent(CHECK_UPDATE);
-    setOpenUpdateModal(true);
     setUploadChecking(true);
     let available: boolean;
     try {
@@ -230,18 +249,21 @@ const SettingPage: React.FC = () => {
     } finally {
       setUploadChecking(false);
     }
-    if (available) await handleUpdate();
+    if (available) {
+      showDownloadOffer();
+    } else {
+      setOpenUpdateModal(true);
+    }
   });
 
   useEffect(() => {
     const params = new URLSearchParams(location.search);
-    const download = params.get("checkUpdate") === "download";
-    if (isWeb || (!download && params.get("checkUpdate") !== "1")) return;
+    const request = params.get("checkUpdate");
+    if (isWeb || (request !== "download" && request !== "1")) return;
 
     params.delete("checkUpdate");
     navigate({ search: params.toString() }, { replace: true });
-    if (download) {
-      setOpenUpdateModal(true);
+    if (request === "download") {
       void handleUpdate();
     } else {
       void handleCheckUpdate();

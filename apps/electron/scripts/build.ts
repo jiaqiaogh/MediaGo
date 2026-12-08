@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path, { dirname } from "node:path";
@@ -215,6 +216,19 @@ await fs.copyFile(
   path.resolve(projectRoot, `apps/core/bin/mediago-core${ext}`),
   path.join(binDir, `mediago-core${ext}`),
 );
+
+if (isWindows) {
+  const helper = path.join(binDir, "mediago-portable-update.exe");
+  if (process.env.MEDIAGO_PORTABLE_UPDATE_HELPER) {
+    await fs.copyFile(process.env.MEDIAGO_PORTABLE_UPDATE_HELPER, helper);
+  } else {
+    execFileSync(
+      "go",
+      ["build", "-trimpath", "-ldflags", "-s -w -H windowsgui", "-o", helper, "./cmd/portable-update"],
+      { cwd: path.join(projectRoot, "apps/core"), stdio: "inherit" },
+    );
+  }
+}
 
 // Copy dependency binaries (ffmpeg, N_m3u8DL-RE, BBDown, aria2c, yt-dlp)
 const platformKey = `${os.platform()}-${os.arch()}`;

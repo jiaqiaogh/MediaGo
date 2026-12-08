@@ -5,7 +5,6 @@ import { once } from "node:events";
 import { copyFile, mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { restartScript } from "../src/vendor/PortableWindowsUpdater.ts";
 
 const [portable, packageVersion] = process.argv.slice(2);
 const root = await mkdtemp(path.join(os.tmpdir(), "MediaGo Update Test "));
@@ -67,9 +66,7 @@ func main() {
     if (!childPid) await new Promise((resolve) => setTimeout(resolve, 50));
   }
   assert.match(childPid ?? "", /^\d+$/);
-  const helper = spawn("powershell.exe", [
-    "-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(restartScript, "utf16le").toString("base64"),
-  ], {
+  const helper = spawn(process.env.MEDIAGO_PORTABLE_UPDATE_HELPER, [], {
     cwd: root,
     windowsHide: true,
     stdio: "inherit",
@@ -81,6 +78,7 @@ func main() {
       MEDIAGO_UPDATE_STAGED: staged,
       MEDIAGO_UPDATE_EXPECT_VERSION: packageVersion ?? "new",
       MEDIA_GO_TEST_LAUNCHED: launched,
+      MEDIAGO_UPDATE_TEST: "1",
     },
   });
   const [status] = await once(helper, "exit");
@@ -91,7 +89,7 @@ func main() {
   if (!portable) assert.equal(await readFile(launched, "utf8"), "new");
   await assert.rejects(readFile(staged), { code: "ENOENT" });
   await assert.rejects(readFile(path.join(staging, "previous.exe")), { code: "ENOENT" });
-  assert.match(log, /Waiting for the old portable launcher/);
+  assert.match(log, /Waiting for MediaGo and the old portable launcher/);
   assert.match(log, /Removed the update package and backup/);
   console.log("Windows portable update replaced the EXE, launched the replacement, and removed staging files.");
 } finally {

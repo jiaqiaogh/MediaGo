@@ -1,6 +1,8 @@
 import { useAsyncEffect, useMemoizedFn } from "ahooks";
+import { App as AntdApp } from "antd";
 import { type FC, useEffect, useRef } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
 import { CHANGE_PAGE } from "@/const";
 import { setAppStoreSelector, useAppStore } from "@/store/app";
@@ -13,6 +15,8 @@ import { usePlatform } from "@/hooks/use-platform";
 const App: FC = () => {
   const location = useLocation();
   const navigate = useNavigate();
+  const { t } = useTranslation();
+  const { modal } = AntdApp.useApp();
   const { on, off } = usePlatform();
   const offeredVersions = useRef(new Set<string>());
 
@@ -21,7 +25,13 @@ const App: FC = () => {
         !useAppStore.getState().autoUpgrade) return;
 
     offeredVersions.current.add(version);
-    navigate("/settings?checkUpdate=download");
+    modal.confirm({
+      title: `${t("updateAvailable")} · ${version}`,
+      content: t("updatePrompt"),
+      okText: t("update"),
+      cancelText: t("updateLater"),
+      onOk: () => navigate("/settings?checkUpdate=download"),
+    });
   });
 
   useEffect(() => {
