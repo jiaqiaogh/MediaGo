@@ -31,7 +31,7 @@ export default class UpdateService {
           this.logger.error("Check for MediaGo updates failed", error);
         });
         setTimeout(check, 5_000).unref();
-        setInterval(check, 15 * 60_000).unref();
+        setInterval(check, 60_000).unref();
       }
       return;
     }

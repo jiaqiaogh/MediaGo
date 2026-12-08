@@ -210,7 +210,7 @@ export function AppSideBar({ className }: Props) {
             icon={<SettingsIcon />}
           >
             <span>{t("setting")}</span>
-            <Badge dot={updateAvailable} offset={[-13, -3]} />
+            {updateAvailable && <Badge dot color="#22c55e" offset={[-13, -3]} />}
           </AppMenuItem>
         ),
         key: "settings",
@@ -219,7 +219,7 @@ export function AppSideBar({ className }: Props) {
         label: (
           <AppMenuItem link="/settings?checkUpdate=1" activeKey={activeKey}>
             <span>{t("checkUpdate")}</span>
-            <Badge dot={updateAvailable} color="#22c55e" />
+            {updateAvailable && <Badge dot color="#22c55e" />}
           </AppMenuItem>
         ),
         key: "update",

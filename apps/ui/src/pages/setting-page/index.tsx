@@ -606,7 +606,10 @@ const SettingPage: React.FC = () => {
                 <Space wrap>
                   <div>{version}</div>
                   {!isWeb && (
-                    <Badge dot={updateAvailable} color="#22c55e">
+                    <Badge
+                      dot={updateAvailable}
+                      color={updateAvailable ? "#22c55e" : undefined}
+                    >
                       <Button type="text" onClick={handleCheckUpdate}>
                         {t("checkUpdate")}
                       </Button>
