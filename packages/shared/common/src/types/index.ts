@@ -343,6 +343,7 @@ export interface ContextMenuItem {
 
 export interface PlatformApi {
   browser: {
+    episodeLinks(): Promise<{ episode: number; url: string }[]>;
     loadURL(url: string): Promise<void>;
     back(): Promise<boolean>;
     reload(): Promise<void>;

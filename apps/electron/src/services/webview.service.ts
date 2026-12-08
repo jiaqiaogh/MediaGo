@@ -150,6 +150,32 @@ export default class WebviewService {
     this.window?.webContents.send("browser:sourceDetected", item);
   };
 
+  async episodeLinks(): Promise<{ episode: number; url: string }[]> {
+    if (!this.view) return [];
+    const current = new URL(this.view.webContents.getURL());
+    if (!["http:", "https:"].includes(current.protocol)) return [];
+    const key = ["episode", "ep"].find(k => /^\d+$/.test(current.searchParams.get(k) || ""));
+    if (!key) return [];
+    const raw: unknown = await this.view.webContents.executeJavaScript(
+      "Array.from(document.querySelectorAll('a[href]'), a => a.href).slice(0, 5000)"
+    );
+    if (!Array.isArray(raw)) return [];
+    const found = new Map<number, string>();
+    for (const href of [current.href, ...raw]) {
+      if (typeof href !== "string") continue;
+      try {
+        const u = new URL(href);
+        if (u.origin !== current.origin || u.pathname !== current.pathname) continue;
+        const value = u.searchParams.get(key) || "";
+        if (!/^\d+$/.test(value)) continue;
+        const n = Number(value);
+        if (!Number.isSafeInteger(n) || n < 1 || n > 10000) continue;
+        found.set(n, u.href);
+      } catch { /* ignore invalid links */ }
+    }
+    return [...found].sort((a, b) => a[0] - b[0]).map(([episode, url]) => ({ episode, url }));
+  }
+
   getPageInfo() {
     if (!this.view) {
       throw new Error(i18n.t("browserViewNotFound"));

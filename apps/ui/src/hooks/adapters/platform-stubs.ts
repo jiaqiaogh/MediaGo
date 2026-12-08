@@ -9,6 +9,7 @@ const noop = async (..._args: unknown[]): Promise<any> => {};
  */
 export const webPlatformStubs: PlatformApi = {
   browser: {
+    episodeLinks: async () => [],
     loadURL: noop,
     back: async () => false,
     reload: noop,

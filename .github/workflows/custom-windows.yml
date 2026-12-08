@@ -58,7 +58,7 @@ jobs:
       - name: Upload Windows EXE artifacts
         uses: actions/upload-artifact@v6
         with:
-          name: MediaGo-v3.5.0-custom.2-Windows-x64
+          name: MediaGo-v3.5.0-custom.3-Windows-x64
           path: |
             apps/electron/release/*.exe
             apps/electron/release/*.blockmap

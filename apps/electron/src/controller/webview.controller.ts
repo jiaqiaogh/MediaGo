@@ -32,6 +32,9 @@ export default class WebviewController implements Controller {
     this.webview.setBounds(bounds);
   }
 
+  @handle(IPC.browser.episodeLinks)
+  async episodeLinks() { return this.webview.episodeLinks(); }
+
   @handle(IPC.browser.loadURL)
   async browserViewLoadUrl(e: IpcMainEvent, url: string): Promise<void> {
     await this.webview.loadURL(url);
