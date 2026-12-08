@@ -61,13 +61,24 @@ const restartScript = String.raw`
 $ErrorActionPreference = 'Stop'
 $installed = $false
 $started = $false
+$exe = $env:MEDIAGO_UPDATE_EXE
+$staged = $env:MEDIAGO_UPDATE_STAGED
+$exeDirectory = [IO.Path]::GetDirectoryName($exe)
+$stagingDirectory = [IO.Path]::GetDirectoryName($staged)
+$backup = Join-Path $stagingDirectory 'previous.exe'
+$log = Join-Path $exeDirectory 'MediaGo-update.log'
+
+function Write-UpdateLog([string]$message) {
+  try { Add-Content -LiteralPath $log -Value ("{0:o} {1}" -f [DateTime]::Now, $message) }
+  catch { Write-Verbose $_.Exception.Message }
+}
+
 try {
+  Write-UpdateLog "Waiting for MediaGo PID $env:MEDIAGO_UPDATE_PID to exit."
   $old = Get-Process -Id ([int]$env:MEDIAGO_UPDATE_PID) -ErrorAction SilentlyContinue
   if ($old -and -not $old.WaitForExit(30000)) { throw 'MediaGo did not exit in time.' }
 
-  $exe = $env:MEDIAGO_UPDATE_EXE
-  $staged = $env:MEDIAGO_UPDATE_STAGED
-  $backup = Join-Path (Split-Path -LiteralPath $staged) 'previous.exe'
+  Write-UpdateLog 'Replacing the portable EXE.'
   for ($attempt = 0; $attempt -lt 40; $attempt++) {
     try {
       [IO.File]::Replace($staged, $exe, $backup)
@@ -80,21 +91,30 @@ try {
   }
 
   Remove-Item Env:PORTABLE_EXECUTABLE_FILE,Env:PORTABLE_EXECUTABLE_DIR,Env:PORTABLE_EXECUTABLE_APP_FILENAME -ErrorAction SilentlyContinue
-  Start-Process -FilePath $exe -WorkingDirectory (Split-Path -LiteralPath $exe)
+  $new = Start-Process -FilePath $exe -WorkingDirectory $exeDirectory -PassThru
+  if ($new.WaitForExit(3000) -and $new.ExitCode -ne 0) {
+    throw "The new MediaGo launcher exited with code $($new.ExitCode)."
+  }
   $started = $true
-  Remove-Item -LiteralPath $backup -Force
-  Remove-Item -LiteralPath (Split-Path -LiteralPath $staged) -Force
+  Write-UpdateLog "Started the new MediaGo launcher (PID $($new.Id))."
+  Remove-Item -LiteralPath $backup -Force -ErrorAction SilentlyContinue
+  Remove-Item -LiteralPath $stagingDirectory -Force -ErrorAction SilentlyContinue
 } catch {
+  $failure = $_.Exception.Message
+  Write-UpdateLog $failure
   if ($installed -and -not $started -and (Test-Path -LiteralPath $backup)) {
     try {
       [IO.File]::Replace($backup, $exe, [NullString]::Value)
-      Start-Process -FilePath $exe -WorkingDirectory (Split-Path -LiteralPath $exe)
+      Start-Process -FilePath $exe -WorkingDirectory $exeDirectory
+      Write-UpdateLog "Restored and started the previous version."
     } catch {
-      # The previous EXE remains in the staging directory if rollback fails.
+      Write-UpdateLog "Rollback failed: $($_.Exception.Message)"
     }
   }
   $shell = New-Object -ComObject WScript.Shell
-  $null = $shell.Popup($_.Exception.Message, 0, 'MediaGo Update', 16)
+  $null = $shell.Popup("$failure
+
+Log: $log", 0, 'MediaGo Update', 16)
   exit 1
 }
 `;
@@ -215,6 +235,8 @@ export default class PortableWindowsUpdater {
         "-NoProfile", "-NonInteractive", "-EncodedCommand",
         Buffer.from(restartScript, "utf16le").toString("base64"),
       ], {
+        // Keep the helper outside the old launcher’s extraction directory.
+        cwd: path.dirname(this.executable),
         detached: true,
         windowsHide: true,
         stdio: "ignore",
