@@ -19,7 +19,7 @@ import {
 import { BrowserViewPanel } from "./browser-view-panel";
 
 export function BrowserView() {
-  const { on, off, browser } = usePlatform();
+  const { on, off } = usePlatform();
   const { goto, goHome } = useBrowserActions();
   const { status, errMsg, errCode } = useBrowserStore(
     useShallow(browserErrorSelector),
@@ -30,29 +30,14 @@ export function BrowserView() {
   const { t } = useTranslation();
   const { message } = App.useApp();
   const [autoDownload, setAutoDownload] = useState(false);
-  const [episodes, setEpisodes] = useState<{ episode: number; url: string }[]>([]);
+  const [template, setTemplate] = useState("");
   const [first, setFirst] = useState(1);
-  const [last, setLast] = useState(1);
+  const [last, setLast] = useState(40);
+  const [batchDownload, setBatchDownload] = useState(true);
   const [progress, setProgress] = useState("");
   const [running, setRunning] = useState(false);
   const stop = useRef(false);
   const active = useRef(false);
-  const discover = useMemoizedFn(async () => {
-    try {
-      const links = await browser.episodeLinks();
-      if (links.length < 2) {
-        setEpisodes([]);
-        message.warning("未识别到多集链接；网页可能使用动态剧集按钮");
-        return;
-      }
-      setEpisodes(links);
-      setFirst(links[0].episode);
-      setLast(links[links.length - 1].episode);
-      message.success("识别到 " + links.length + " 个剧集链接");
-    } catch (error) {
-      message.error((error as Error).message || "识别失败");
-    }
-  });
   const submitted = useRef(new Map<string, number>());
   const pending = useRef(new Set<string>());
 
@@ -89,8 +74,20 @@ export function BrowserView() {
 
   const runEpisodes = useMemoizedFn(async () => {
     if (active.current) return;
-    const selected = episodes.filter(e => e.episode >= first && e.episode <= last);
-    if (!selected.length) return;
+    let selected: { episode: number; url: string }[];
+    try {
+      if (!template.includes("{n}")) throw new Error("请用 {n} 替换网址中的集数");
+      if (!Number.isSafeInteger(first) || !Number.isSafeInteger(last) || first < 1 || last < first || last - first >= 1000) throw new Error("请输入有效集数范围，每次最多1000集");
+      selected = Array.from({ length: last - first + 1 }, (_, i) => {
+        const episode = first + i;
+        const u = new URL(template.trim().replaceAll("{n}", String(episode)));
+        if (!["http:", "https:"].includes(u.protocol)) throw new Error("仅支持 HTTP/HTTPS 网址");
+        return { episode, url: u.href };
+      });
+    } catch (error) {
+      message.warning((error as Error).message);
+      return;
+    }
     active.current = true;
     stop.current = false;
     setRunning(true);
@@ -107,14 +104,15 @@ export function BrowserView() {
             try {
               const a = new URL(source.documentURL);
               const b = new URL(ep.url);
-              return a.origin === b.origin && a.pathname === b.pathname &&
-                ["episode", "ep"].some(k => b.searchParams.has(k) && a.searchParams.get(k) === b.searchParams.get(k));
+              a.hash = "";
+              b.hash = "";
+              return a.href === b.href;
             } catch { return false; }
           });
           if (item) break;
         }
         if (stop.current) break;
-        if (item) await submitSource(item);
+        if (item) { if (batchDownload) await submitSource(item); }
         else missed++;
       }
       setProgress((stop.current ? "已停止" : "探测结束") + "，未识别 " + missed + " 集");
@@ -184,14 +182,14 @@ export function BrowserView() {
         }}>下载全部已识别资源</Button>
       </div>
       <div className="flex flex-wrap items-center gap-2 p-2">
-        <Button size="sm" disabled={running} onClick={discover}>探测全部剧集</Button>
-        {episodes.length > 0 && <>
-          <span>已识别 {episodes.length} 集</span>
-          <input type="number" min={1} value={first} disabled={running} onChange={e => setFirst(Number(e.target.value))} className="w-16 border" />
-          <span>至</span>
-          <input type="number" min={first} value={last} disabled={running} onChange={e => setLast(Number(e.target.value))} className="w-16 border" />
-          <Button size="sm" disabled={running} onClick={runEpisodes}>开始批量下载</Button>
-        </>}
+        <input className="min-w-48 flex-1 border px-2" placeholder="网址模板，例如 https://example.com/play/{n}" value={template} disabled={running} onChange={e => setTemplate(e.target.value)} />
+        <Button size="sm" disabled={running} onClick={() => setTemplate(url)}>使用当前网址</Button>
+        <input type="number" min={1} value={first} disabled={running} onChange={e => setFirst(Number(e.target.value))} className="w-16 border" />
+        <span>至</span>
+        <input type="number" min={first} value={last} disabled={running} onChange={e => setLast(Number(e.target.value))} className="w-16 border" />
+        <Switch checked={batchDownload} disabled={running} onChange={setBatchDownload} />
+        <span>自动下载</span>
+        <Button size="sm" disabled={running} onClick={runEpisodes}>开始批量探测</Button>
         {running && <Button size="sm" onClick={() => { stop.current = true; }}>停止探测</Button>}
         <span>{progress}</span>
       </div>
