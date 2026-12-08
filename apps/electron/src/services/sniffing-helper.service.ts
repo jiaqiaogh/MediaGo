@@ -87,7 +87,12 @@ export class SniffingHelper extends EventEmitter {
   }
 
   send = (item: SourceParams) => {
-    const urlCacheKey = `${item.url}_${item.name}`;
+    // Media segments are not standalone download sources.
+    try {
+      const path = new URL(item.url).pathname;
+      if (/\.(?:ts|m4s)$/i.test(path)) return;
+    } catch { /* retain existing handling for non-URL sources */ }
+    const urlCacheKey = item.url;
     const cacheUrl = urlCache.get(urlCacheKey);
     if (cacheUrl) {
       return;
