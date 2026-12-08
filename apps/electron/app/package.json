@@ -1,6 +1,6 @@
 {
-  "name": "mediago-community",
-  "version": "3.6.0-beta.2",
+  "name": "mediago",
+  "version": "3.5.0-custom.9",
   "description": "A powerful and easy-to-use online video downloader",
   "main": "main/index.js",
   "type": "module",
@@ -9,6 +9,6 @@
   "license": "MIT",
   "dependencies": {},
   "devDependencies": {
-    "electron": "43.8.3"
+    "electron": "41.1.0"
   }
 }

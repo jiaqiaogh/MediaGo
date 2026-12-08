@@ -5,19 +5,19 @@ import (
 	"golang.org/x/text/language"
 )
 
-const maxLanguageInputBytes = 64
-const maxAcceptLanguageBytes = 256
-
 // supported language tags for the matcher.
 var (
 	supported = []language.Tag{
-		language.English,           // index 0, fallback
-		language.SimplifiedChinese, // index 1
-		language.Italian,           // index 2
-		language.TraditionalChinese, // index 3
+		language.English,            // index 0, fallback
+		language.SimplifiedChinese,  // index 1
 	}
-	matcher        = language.NewMatcher(supported)
-	supportedCodes = []string{"en", "zh", "it", "zh-TW"}
+	matcher = language.NewMatcher(supported)
+
+	// tagToCode maps matched tags to our catalog keys.
+	tagToCode = map[language.Tag]string{
+		language.English:           "en",
+		language.SimplifiedChinese: "zh",
+	}
 )
 
 // Middleware resolves the request language and stores it in gin.Context.
@@ -30,27 +30,29 @@ var (
 func Middleware(getConfigLang func() string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		// 1. Query parameter
-		if lang := c.Query("lang"); lang != "" && len(lang) <= maxLanguageInputBytes {
+		if lang := c.Query("lang"); lang != "" {
 			c.Set(LangContextKey, resolveCode(lang))
 			c.Next()
 			return
 		}
 
 		// 2. Accept-Language header
-		if accept := c.GetHeader("Accept-Language"); accept != "" && len(accept) <= maxAcceptLanguageBytes {
+		if accept := c.GetHeader("Accept-Language"); accept != "" {
 			tags, _, _ := language.ParseAcceptLanguage(accept)
 			if len(tags) > 0 {
-				_, index, _ := matcher.Match(tags...)
-				c.Set(LangContextKey, supportedCodes[index])
-				c.Next()
-				return
+				tag, _, _ := matcher.Match(tags...)
+				if code, ok := tagToCode[tag]; ok {
+					c.Set(LangContextKey, code)
+					c.Next()
+					return
+				}
 			}
 		}
 
 		// 3. Config store
 		if getConfigLang != nil {
 			if configLang := getConfigLang(); configLang != "" {
-				c.Set(LangContextKey, resolveCode(configLang))
+				c.Set(LangContextKey, configLang)
 				c.Next()
 				return
 			}
@@ -62,15 +64,15 @@ func Middleware(getConfigLang func() string) gin.HandlerFunc {
 	}
 }
 
-// resolveCode normalizes a language string to a supported catalog key.
+// resolveCode normalizes a language string to a catalog key ("en" or "zh").
 func resolveCode(lang string) string {
-	if len(lang) > maxLanguageInputBytes {
-		return DefaultLang
-	}
 	tag, err := language.Parse(lang)
 	if err != nil {
 		return DefaultLang
 	}
-	_, index, _ := matcher.Match(tag)
-	return supportedCodes[index]
+	matched, _, _ := matcher.Match(tag)
+	if code, ok := tagToCode[matched]; ok {
+		return code
+	}
+	return DefaultLang
 }

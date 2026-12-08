@@ -1,495 +1,511 @@
+import {
+  CloudDownloadOutlined,
+  DockerOutlined,
+  UnorderedListOutlined,
+} from "@ant-design/icons";
 import { useAsyncEffect, useMemoizedFn } from "ahooks";
-import { Download, ListPlus } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
-import { useForm, useWatch } from "react-hook-form";
+import {
+  App,
+  AutoComplete,
+  Button,
+  Form,
+  Input,
+  Modal,
+  Select,
+  Switch,
+} from "antd";
+import { forwardRef, useImperativeHandle, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { toast } from "@/components/ui/toast";
 import { useShallow } from "zustand/react/shallow";
-import {
-  createDownloadTasks,
-  editDownloadTask,
-  getDownloadFolders,
-  startDownload,
-} from "@/api/download-task";
-import {
-  editDockerDownloadTask,
-  startDockerDownload,
-} from "@/api/docker-download-task";
-import { Button } from "@/components/ui/button";
-import { DockerIcon } from "@/components/docker-icon";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { ADD_TO_LIST, DOWNLOAD_NOW } from "@/const";
-import { useDockerApi } from "@/hooks/use-docker-api";
-import { useBrowserActions } from "@/hooks/use-browser-actions";
 import { usePlatform } from "@/hooks/use-platform";
-import { useSmartStreamSubmit } from "@/hooks/use-smart-stream-submit";
+import { createDownloadTasks, getDownloadFolders } from "@/api/download-task";
+import { useDockerApi } from "@/hooks/use-docker-api";
 import { appStoreSelector, useAppStore } from "@/store/app";
-import { useConfigStore } from "@/store/config";
-import {
-  SMART_DOWNLOAD_TYPE,
-  type DownloadFormItem,
-} from "@/store/download-dialog";
+import { downloadFormSelector, useConfigStore } from "@/store/config";
 import { tdApp } from "@/utils";
-import { isWeb } from "@/environment";
-import { DiscoveredSourcePicker } from "./discovered-source-picker";
-import { DownloadFormFields } from "./download-form-fields";
-import { DownloadTargetField } from "./download-network-fields";
-import {
-  createDownloadFormValues,
-  planDownloadSubmission,
-  resolveEditTaskId,
-  type DownloadSourceInspection,
-} from "./download-form-logic";
-import { M3u8ValidationDialog } from "./m3u8-validation-dialog";
-import { StreamDiscoveryFallbackDialog } from "./stream-discovery-fallback-dialog";
-import { StreamDiscoveryProgressDialog } from "./stream-discovery-progress-dialog";
+import { DownloadTask, DownloadType } from "@mediago/shared-common";
+import { BatchUrlTextarea } from "./batchurl-textarea";
 
-export type { DownloadFormItem } from "@/store/download-dialog";
+const { TextArea } = Input;
+
+export interface DownloadFormItem {
+  batch?: boolean;
+  batchList?: string;
+  name?: string;
+  type?: DownloadType;
+  headers?: string;
+  url?: string;
+  id?: number;
+  folder?: string;
+}
 
 export interface DownloadFormProps {
-  id: string;
-  initialValues: DownloadFormItem;
   isEdit?: boolean;
+  destroyOnClose?: boolean;
+  onFormVisibleChange?: (open: boolean) => void;
   onConfirm?: (values: DownloadFormItem) => void;
-  onOpenChange: (open: boolean) => void;
-  open: boolean;
+  id: string;
 }
 
-export type SubmitIntent = "save" | "download-now" | "docker";
-
-interface DownloadSubmission {
-  intent: SubmitIntent;
-  target: "local" | "docker";
-  values: DownloadFormItem;
-  inspections: DownloadSourceInspection[];
-  unresolvedLines: string[];
+export interface DownloadFormRef {
+  setFieldsValue: (value: DownloadFormItem) => void;
+  getFieldsValue: () => DownloadFormItem;
+  openModal: (value: DownloadFormItem) => void;
 }
 
-export default function DownloadForm({
-  id,
-  initialValues,
-  isEdit = false,
-  onConfirm,
-  onOpenChange,
-  open,
-}: DownloadFormProps) {
-  const { enableDocker } = useAppStore(useShallow(appStoreSelector));
-  const [advancedOpen, setAdvancedOpen] = useState(false);
-  const [submittingIntent, setSubmittingIntent] = useState<SubmitIntent | null>(
-    null,
-  );
-  const [videoFolders, setVideoFolders] = useState<string[]>([]);
-  const formId = useId();
-  const pendingSubmission = useRef<DownloadSubmission | null>(null);
-  const { t } = useTranslation();
-  const { app, contextMenu } = usePlatform();
-  const { createTab, loadUrl } = useBrowserActions();
-  const { addVideosToDocker } = useDockerApi();
-  const smartStream = useSmartStreamSubmit();
-  const form = useForm<DownloadFormItem>({
-    defaultValues: createDownloadFormValues(initialValues),
-  });
-  const downloadTarget =
-    useWatch({ control: form.control, name: "downloadTarget" }) ?? "local";
-  const existingTask =
-    isEdit && resolveEditTaskId(initialValues.id) !== undefined;
-  const dockerTarget = !isWeb && downloadTarget === "docker";
+export interface DownloadTaskForm extends DownloadTask {
+  batch?: boolean;
+  batchList?: string;
+}
 
-  useEffect(() => {
-    if (!open) {
-      setAdvancedOpen(false);
-      return;
-    }
+interface Options {
+  label: string;
+  value: string;
+}
 
-    const values = createDownloadFormValues(initialValues);
-    form.reset(values);
-    setAdvancedOpen(
-      Boolean(
-        values.folder?.trim() ||
-        values.headers?.trim() ||
-        values.proxyMode !== "inherit",
-      ),
+export default forwardRef<DownloadFormRef, DownloadFormProps>(
+  function DownloadForm(
+    { isEdit, destroyOnClose, onFormVisibleChange, id, onConfirm },
+    ref,
+  ) {
+    const { enableDocker } = useAppStore(useShallow(appStoreSelector));
+    const [modalOpen, setModalOpen] = useState(false);
+    const [form] = Form.useForm<DownloadFormItem>();
+    const { t } = useTranslation();
+    const { message } = App.useApp();
+    const { setLastDownloadTypes, setLastIsBatch } = useConfigStore(
+      useShallow(downloadFormSelector),
     );
-    return () => {
-      pendingSubmission.current = null;
-    };
-  }, [form, initialValues, open]);
+    const [folders, setFolders] = useState<Options[]>([]);
+    const [videoFolders, setVideoFolders] = useState<string[]>([]);
+    const { contextMenu } = usePlatform();
+    const { addVideosToDocker } = useDockerApi();
 
-  useAsyncEffect(async () => {
-    if (!open) return;
-    try {
-      const fetchedFolders = await getDownloadFolders();
-      if (Array.isArray(fetchedFolders)) setVideoFolders(fetchedFolders);
-    } catch {
-      // Go Core may not be ready yet, ignore.
-    }
-  }, [open]);
-
-  const setOpen = useMemoizedFn((nextOpen: boolean) => {
-    onOpenChange(nextOpen);
-    if (!nextOpen) {
-      setAdvancedOpen(false);
-      pendingSubmission.current = null;
-      void smartStream.cancel();
-    }
-  });
-
-  const showTextMenu = useMemoizedFn(() => {
-    contextMenu.show([
-      { key: "copy", label: t("copy"), role: "copy" },
-      { key: "paste", label: t("paste"), role: "paste" },
-    ]);
-  });
-
-  const cancelSmartStream = useMemoizedFn(() => {
-    pendingSubmission.current = null;
-    setSubmittingIntent(null);
-    void smartStream.cancel();
-  });
-
-  const openSourceExtract = useMemoizedFn(async () => {
-    const submission = pendingSubmission.current;
-    const url = submission?.inspections[0]?.url;
-    if (!submission || !url) return false;
-
-    await app.showBrowserWindow();
-    const tabId = await createTab();
-    if (!tabId || pendingSubmission.current !== submission) return false;
-
-    if (submission.values.batch) cancelSmartStream();
-    else setOpen(false);
-    void loadUrl(url, tabId);
-    return true;
-  });
-
-  const continueSubmission = useMemoizedFn(
-    async (submission: DownloadSubmission) => {
-      if (pendingSubmission.current !== submission) return;
-      const { inspections, intent, target, values, unresolvedLines } =
-        submission;
-      while (inspections.length) {
-        const next = inspections[0];
-        // Keep only outstanding rows in the form so cancelling or retrying a
-        // mixed batch cannot submit the successful rows again.
-        if (values.batch) {
-          form.setValue(
-            "batchList",
-            [
-              ...unresolvedLines,
-              ...inspections.map((row) => row.batchLine),
-            ].join("\n"),
-          );
-        }
+    useAsyncEffect(async () => {
+      if (modalOpen) {
         try {
-          // oxlint-disable-next-line no-await-in-loop -- The source picker handles one page at a time.
-          const result = await smartStream.begin(
-            { ...values, url: next.url, name: next.name, folder: next.folder },
-            { target, startDownload: intent === "download-now" },
-            { allowBrowserDiscovery: next.mode === "smart" },
-          );
-          if (
-            pendingSubmission.current !== submission ||
-            result.kind === "sources" ||
-            !next.batchLine ||
-            inspections.length === 1
-          )
-            return;
-          unresolvedLines.push(next.batchLine);
-          inspections.shift();
-        } catch (error) {
-          if (pendingSubmission.current === submission)
-            pendingSubmission.current = null;
-          throw error;
+          const fetchedFolders = await getDownloadFolders();
+          if (Array.isArray(fetchedFolders)) {
+            setVideoFolders(fetchedFolders);
+            setFolders(() =>
+              fetchedFolders.map((f) => ({
+                value: f,
+                label: f,
+              })),
+            );
+          }
+        } catch {
+          // Go Core may not be ready yet, ignore
         }
       }
-      if (unresolvedLines.length) {
-        form.setValue("batchList", unresolvedLines.join("\n"));
-        pendingSubmission.current = null;
-        toast.add({
-          title: t("batchLinksWithoutSources", {
-            count: unresolvedLines.length,
-          }),
-          type: "warning",
-        });
-        onConfirm?.(values);
+    }, [modalOpen]);
+
+    useImperativeHandle(ref, () => {
+      return {
+        openModal: (value) => {
+          setModalOpen(true);
+          // Defer so the Form is mounted before setting values
+          queueMicrotask(() => form.setFieldsValue(value));
+        },
+        setFieldsValue: (value) => {
+          form.setFieldsValue(value);
+        },
+        getFieldsValue: () => {
+          return form.getFieldsValue();
+        },
+      };
+    }, []);
+
+    const handleValuesChange = useMemoizedFn(
+      (values: Record<string, unknown>) => {
+        const { type, batch } = values;
+        if (type) {
+          setLastDownloadTypes(type);
+        }
+        if (batch !== null && batch !== undefined) {
+          setLastIsBatch(batch);
+        }
+      },
+    );
+
+    const afterOpenChange = useMemoizedFn((open: boolean) => {
+      onFormVisibleChange?.(open);
+
+      if (!open) {
+        form.resetFields();
+      }
+    });
+
+    const handleSave = useMemoizedFn(async () => {
+      try {
+        await form.validateFields();
+      } catch {
         return;
       }
-      if (target === "docker" && (!existingTask || intent === "docker")) {
-        toast.add({ title: t("addToDockerSuccess"), type: "success" });
-      } else if (intent === "save" && !isEdit) {
+
+      try {
+        const tasks = await getFormItems();
+        await createDownloadTasks(tasks);
+        // Badge increments via the "download-create" SSE event
+        // (apps/ui/src/api/events.ts); drives both the main window and
+        // the overlay-dialog WebContents from a single source.
+        setModalOpen(false);
+        onConfirm?.(form.getFieldsValue());
         tdApp.onEvent(ADD_TO_LIST, { id });
-      } else if (intent === "download-now") {
-        tdApp.onEvent(DOWNLOAD_NOW, { id });
+      } catch (e: unknown) {
+        message.error((e as Error)?.message || t("pleaseEnterCorrectFormInfo"));
       }
-      setOpen(false);
-      onConfirm?.(values);
-    },
-  );
-
-  const showSubmitError = useMemoizedFn((error: unknown) => {
-    if ((error as Error)?.name !== "AbortError") {
-      toast.add({
-        title: (error as Error)?.message || t("pleaseEnterCorrectFormInfo"),
-        type: "error",
-      });
-    }
-  });
-
-  const submit = useMemoizedFn(
-    async (intent: SubmitIntent, hlsValidationFailed = false) => {
-      if (pendingSubmission.current) return;
-
-      const values = form.getValues();
-      const target =
-        intent === "docker" || (!isWeb && values.downloadTarget === "docker")
-          ? "docker"
-          : "local";
-      const submission: DownloadSubmission = {
-        values,
-        intent,
-        target,
-        inspections: [],
-        unresolvedLines: [],
-      };
-      pendingSubmission.current = submission;
-      setSubmittingIntent(intent);
-      try {
-        const valid = await form.trigger();
-        if (pendingSubmission.current !== submission) return;
-        if (!valid) {
-          pendingSubmission.current = null;
-          return;
-        }
-        if (target === "docker" && !enableDocker)
-          throw new Error(t("dockerDownloadSetupHelp"));
-        const { tasks, inspections } = planDownloadSubmission(
-          values,
-          isWeb ? "docker" : target,
-          isEdit,
-          hlsValidationFailed,
-        );
-        submission.inspections = inspections;
-        const editId = resolveEditTaskId(values.id);
-        if (tasks.length > 0) {
-          if (
-            target === "docker" &&
-            (!existingTask ||
-              initialValues.origin !== "docker" ||
-              intent === "docker")
-          ) {
-            await addVideosToDocker({
-              items: tasks,
-              immediate: intent === "download-now",
-            });
-          } else if (isEdit && editId !== undefined) {
-            if (values.origin === "docker") {
-              await editDockerDownloadTask(editId, tasks[0]);
-              if (intent === "download-now") await startDockerDownload(editId);
-            } else {
-              await editDownloadTask(editId, tasks[0]);
-              if (intent === "download-now") await startDownload(editId);
-            }
-          } else {
-            await createDownloadTasks(tasks, intent === "download-now");
-          }
-        }
-        await continueSubmission(submission);
-      } catch (error) {
-        if (pendingSubmission.current === submission)
-          pendingSubmission.current = null;
-        showSubmitError(error);
-      } finally {
-        if (
-          !pendingSubmission.current ||
-          pendingSubmission.current === submission
-        )
-          setSubmittingIntent(null);
-      }
-    },
-  );
-
-  const submitting = submittingIntent !== null;
-  const smartPhase = smartStream.view.machine.phase;
-  const smartBusy = smartPhase === "probing" || smartPhase === "discovering";
-
-  const confirmDiscoveredSources = useMemoizedFn(
-    async (
-      sourceIds: string[],
-      names: Record<string, string>,
-      variantUrls: Record<string, string>,
-    ) => {
-      const submission = pendingSubmission.current;
-      if (!submission || submittingIntent) return;
-      setSubmittingIntent(submission.intent);
-      try {
-        await smartStream.confirm(sourceIds, names, variantUrls);
-        submission.inspections.shift();
-        await continueSubmission(submission);
-      } catch (error) {
-        showSubmitError(error);
-      } finally {
-        if (
-          !pendingSubmission.current ||
-          pendingSubmission.current === submission
-        )
-          setSubmittingIntent(null);
-      }
-    },
-  );
-
-  const useSmartDownload = useMemoizedFn(async () => {
-    const intent = pendingSubmission.current?.intent;
-    if (!intent) return;
-
-    form.setValue("type", SMART_DOWNLOAD_TYPE, {
-      shouldDirty: true,
-      shouldValidate: true,
     });
-    useConfigStore.getState().setLastDownloadTypes(SMART_DOWNLOAD_TYPE);
-    pendingSubmission.current = null;
-    smartStream.dismissFallback();
-    await submit(intent, true);
-  });
 
-  const smartProgressOpen =
-    smartPhase === "probing" || smartPhase === "discovering";
-  const smartPickerOpen =
-    smartPhase === "selecting" || smartPhase === "creating";
-  const smartFallbackOpen = Boolean(smartStream.view.fallbackReason);
-  const inspection = pendingSubmission.current?.inspections[0];
-  const smartWorkflowOpen =
-    Boolean(inspection) &&
-    (smartProgressOpen || smartPickerOpen || smartFallbackOpen);
+    const handleAddToDocker = useMemoizedFn(async () => {
+      try {
+        await form.validateFields();
+      } catch {
+        return;
+      }
 
-  return (
-    <>
-      <Dialog open={open && !smartWorkflowOpen} onOpenChange={setOpen}>
-        <DialogContent className="grid max-h-[calc(100vh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden p-0 sm:max-w-[680px] max-sm:bottom-0 max-sm:top-auto max-sm:max-h-[94vh] max-sm:translate-y-0 max-sm:rounded-b-none">
-          <DialogHeader className="border-b px-6 py-4 pr-14 sm:px-7 sm:pr-14">
-            <DialogTitle>
-              {isEdit ? t("editDownload") : t("newDownload")}
-            </DialogTitle>
-            <DialogDescription className="sr-only">
-              {t("pleaseEnterCorrectFormInfo")}
-            </DialogDescription>
-          </DialogHeader>
+      try {
+        const tasks = await getFormItems();
+        await addVideosToDocker({ items: tasks });
 
-          <form
-            className="space-y-4 overflow-y-auto px-6 py-5 sm:px-7"
-            onSubmit={(event) => event.preventDefault()}
-          >
-            <DownloadTargetField
-              form={form}
-              formId={formId}
-              enabled={enableDocker}
-              locked={existingTask}
-            />
-            {resolveEditTaskId(initialValues.id) !== undefined ? (
-              <input
-                type="hidden"
-                {...form.register("id", { valueAsNumber: true })}
-              />
-            ) : null}
-            <DownloadFormFields
-              advancedOpen={advancedOpen}
-              form={form}
-              formId={formId}
-              isEdit={isEdit}
-              onAdvancedOpenChange={setAdvancedOpen}
-              onShowTextMenu={showTextMenu}
-              videoFolders={dockerTarget ? [] : videoFolders}
-            />
-          </form>
+        message.success(t("addToDockerSuccess"));
+      } catch (e: unknown) {
+        message.error((e as Error)?.message || t("pleaseEnterCorrectFormInfo"));
+      }
+    });
 
-          <DialogFooter className="border-t bg-surface-subtle/60 px-6 py-4 sm:px-7">
+    const handleDownloadNow = useMemoizedFn(async () => {
+      try {
+        await form.validateFields();
+      } catch {
+        return;
+      }
+      try {
+        const tasks = await getFormItems();
+        await createDownloadTasks(tasks, true);
+        // Badge increments via the "download-create" SSE event; see
+        // handleSave comment.
+        setModalOpen(false);
+        onConfirm?.(form.getFieldsValue());
+        tdApp.onEvent(DOWNLOAD_NOW, { id });
+      } catch (e: unknown) {
+        message.error((e as Error)?.message || t("pleaseEnterCorrectFormInfo"));
+      }
+    });
+
+    const handleSearchFolder = useMemoizedFn((val: string) => {
+      return setFolders(() => {
+        const videoOptions = videoFolders.map((f) => ({ value: f, label: f }));
+        if (!val) return videoOptions;
+        return [{ value: val, label: val }, ...videoOptions];
+      });
+    });
+
+    const getFormItems = useMemoizedFn(async () => {
+      const { batch } = form.getFieldsValue();
+      if (batch) {
+        const {
+          batchList = "",
+          headers,
+          type = DownloadType.m3u8,
+        } = form.getFieldsValue();
+
+        const tasks: Omit<DownloadTask, "id">[] = await Promise.all(
+          batchList.split("\n").map(async (line: string) => {
+            const [url, customName, folder] = line.trim().split(" ");
+            return {
+              url: url.trim(),
+              name: customName?.trim(),
+              headers,
+              type,
+              folder,
+            };
+          }),
+        );
+
+        return tasks;
+      } else {
+        const {
+          name = "",
+          url = "",
+          headers,
+          type = DownloadType.m3u8,
+          folder,
+        } = form.getFieldsValue();
+
+        const task: Omit<DownloadTask, "id"> = {
+          name,
+          url,
+          headers,
+          type,
+          folder,
+        };
+
+        return [task];
+      }
+    });
+
+    return (
+      <Modal
+        open={modalOpen}
+        key={isEdit ? "edit" : "new"}
+        title={isEdit ? t("editDownload") : t("newDownload")}
+        width={500}
+        onCancel={() => setModalOpen(false)}
+        afterOpenChange={afterOpenChange}
+        destroyOnHidden={destroyOnClose}
+        footer={[
+          <Button key="cancel" onClick={() => setModalOpen(false)}>
+            {t("cancel")}
+          </Button>,
+          enableDocker && (
             <Button
-              type="button"
-              variant="ghost"
-              disabled={smartPhase === "creating"}
-              onClick={() => setOpen(false)}
+              key="docker"
+              onClick={handleAddToDocker}
+              icon={<DockerOutlined />}
             >
-              {t("cancel")}
+              {t("addToDocker")}
             </Button>
-            <div className="flex flex-wrap justify-end gap-2">
-              {enableDocker &&
-              existingTask &&
-              initialValues.origin !== "docker" ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={submitting || smartBusy}
-                  onClick={() => submit("docker")}
+          ),
+          <Button
+            key="submit"
+            onClick={handleSave}
+            icon={<UnorderedListOutlined />}
+          >
+            {t("addToList")}
+          </Button>,
+          <Button
+            key="link"
+            type="primary"
+            onClick={handleDownloadNow}
+            icon={<CloudDownloadOutlined />}
+          >
+            {t("downloadNow")}
+          </Button>,
+        ]}
+      >
+        <Form
+          form={form}
+          autoFocus
+          labelCol={{ span: 5 }}
+          layout="horizontal"
+          colon={false}
+          onValuesChange={handleValuesChange}
+        >
+          <Form.Item name="id" hidden>
+            <Input />
+          </Form.Item>
+          <Form.Item hidden={isEdit} label={t("batchDownload")} name={"batch"}>
+            <Switch />
+          </Form.Item>
+          <Form.Item
+            key="type"
+            name="type"
+            label={t("videoType")}
+            rules={[
+              {
+                required: true,
+                message: t("pleaseEnterVideoName"),
+              },
+            ]}
+          >
+            <Select
+              disabled={isEdit}
+              options={[
+                {
+                  label: t("streamMedia"),
+                  value: "m3u8",
+                },
+                {
+                  label: t("bilibiliMedia"),
+                  value: "bilibili",
+                },
+                {
+                  label: t("youtubeMedia"),
+                  value: "youtube",
+                },
+                {
+                  label: t("direct"),
+                  value: "direct",
+                },
+                {
+                  label: t("mediagoMedia"),
+                  value: "mediago",
+                },
+              ]}
+              placeholder={t("pleaseSelectVideoType")}
+            />
+          </Form.Item>
+          <Form.Item noStyle shouldUpdate>
+            {(formInstance) => {
+              const isBatch = formInstance.getFieldValue("batch");
+              if (isBatch) {
+                return null;
+              }
+
+              return (
+                <Form.Item
+                  shouldUpdate
+                  name="name"
+                  label={t("videoName")}
+                  rules={[
+                    {
+                      required:
+                        formInstance.getFieldsValue().type !== "bilibili",
+                      message: t("pleaseEnterCorrectFormInfo"),
+                    },
+                  ]}
                 >
-                  <DockerIcon className="size-4" />
-                  {t("copyToDocker")}
-                </Button>
-              ) : null}
-              <Button
-                type="button"
-                variant="outline"
-                disabled={submitting || smartBusy}
-                onClick={() => submit("save")}
-              >
-                <ListPlus className="size-4" />
-                {existingTask
-                  ? t("save")
-                  : dockerTarget
-                    ? t("addToDockerList")
-                    : t("addToList")}
-              </Button>
-              <Button
-                type="button"
-                disabled={submitting || smartBusy}
-                onClick={() => submit("download-now")}
-              >
-                <Download className="size-4" />
-                {dockerTarget ? t("downloadOnDocker") : t("downloadNow")}
-              </Button>
-            </div>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-      <StreamDiscoveryProgressDialog
-        open={open && smartProgressOpen}
-        phase={smartPhase}
-        url={inspection?.url}
-        onCancel={cancelSmartStream}
-      />
-      <DiscoveredSourcePicker
-        busy={smartPhase === "creating" || submitting}
-        open={open && smartPickerOpen}
-        partial={smartStream.view.partial}
-        sources={smartStream.view.sources}
-        onCancel={cancelSmartStream}
-        onConfirm={confirmDiscoveredSources}
-      />
-      <StreamDiscoveryFallbackDialog
-        canOpenSourceExtract={!isWeb}
-        url={inspection?.batchLine ? inspection.url : undefined}
-        open={
-          open &&
-          Boolean(smartStream.view.fallbackReason) &&
-          inspection?.mode === "smart"
-        }
-        onClose={cancelSmartStream}
-        onOpenSourceExtract={() => void openSourceExtract()}
-      />
-      <M3u8ValidationDialog
-        open={
-          open &&
-          Boolean(smartStream.view.fallbackReason) &&
-          inspection?.mode === "hls-only"
-        }
-        onCancel={cancelSmartStream}
-        onUseSmartDownload={() => void useSmartDownload()}
-      />
-    </>
-  );
-}
+                  <Input
+                    placeholder={t("pleaseEnterVideoName")}
+                    onContextMenu={() =>
+                      contextMenu.show([
+                        { key: "copy", label: t("copy") },
+                        { key: "paste", label: t("paste") },
+                      ])
+                    }
+                  />
+                </Form.Item>
+              );
+            }}
+          </Form.Item>
+          <Form.Item noStyle shouldUpdate>
+            {(formInstance) => {
+              if (isEdit || !formInstance.getFieldValue("batch")) {
+                return null;
+              }
+              return (
+                <Form.Item
+                  label={t("videoLink")}
+                  name="batchList"
+                  required
+                  rules={[
+                    {
+                      required: true,
+                      message: t("pleaseEnterVideoLink"),
+                    },
+                    {
+                      validator: (_, value) => {
+                        const lines = value.split("\n");
+                        for (const line of lines) {
+                          const params = line.trim().split(" ");
+                          if (params.length > 3) {
+                            return Promise.reject(
+                              new Error(t("pleaseEnterCorrectBatchList")),
+                            );
+                          }
+                          const [url] = params;
+                          if (!/^(https?):\/\/.+/.test(url)) {
+                            return Promise.reject(
+                              new Error(t("pleaseEnterCorrectBatchList")),
+                            );
+                          }
+                        }
+                        return Promise.resolve();
+                      },
+                    },
+                  ]}
+                >
+                  <BatchUrlTextarea
+                    rows={5}
+                    placeholder={t("videoLikeDescription")}
+                    onContextMenu={() =>
+                      contextMenu.show([
+                        { key: "copy", label: t("copy") },
+                        { key: "paste", label: t("paste") },
+                      ])
+                    }
+                  />
+                </Form.Item>
+              );
+            }}
+          </Form.Item>
+          <Form.Item noStyle shouldUpdate>
+            {(formInstance) => {
+              if (formInstance.getFieldValue("batch") && !isEdit) {
+                return null;
+              }
+              return (
+                <Form.Item
+                  name="url"
+                  label={t("videoLink")}
+                  required
+                  rules={[
+                    {
+                      required: true,
+                      message: t("pleaseEnterOnlineVideoUrl"),
+                    },
+                    {
+                      pattern: /^(file|https?):\/\/.+/,
+                      message: t("pleaseEnterCorrectVideoLink"),
+                    },
+                  ]}
+                >
+                  <Input
+                    placeholder={t("pleaseEnterOnlineVideoUrlOrDragM3U8Here")}
+                    onContextMenu={() =>
+                      contextMenu.show([
+                        { key: "copy", label: t("copy") },
+                        { key: "paste", label: t("paste") },
+                      ])
+                    }
+                    onDrop={(e) => {
+                      const file = e.dataTransfer.files[0] as File & {
+                        path: string;
+                      };
+                      formInstance.setFieldValue("url", `file://${file.path}`);
+                      formInstance.validateFields(["url"]);
+                    }}
+                  />
+                </Form.Item>
+              );
+            }}
+          </Form.Item>
+          <Form.Item noStyle shouldUpdate>
+            {(formInstance) => {
+              if (formInstance.getFieldValue("batch")) {
+                return null;
+              }
+              return (
+                <Form.Item name="folder" label={t("folder")}>
+                  <AutoComplete
+                    placeholder={t("pleaseInputVideoFolder")}
+                    optionFilterProp="label"
+                    options={folders}
+                    onSearch={handleSearchFolder}
+                  />
+                </Form.Item>
+              );
+            }}
+          </Form.Item>
+          <Form.Item noStyle shouldUpdate>
+            {(formInstance) => {
+              if (
+                formInstance.getFieldValue("type") !== "m3u8" &&
+                formInstance.getFieldValue("type") !== "mediago" &&
+                !formInstance.getFieldValue("batch")
+              ) {
+                return null;
+              }
+              return (
+                <Form.Item label={t("additionalHeaders")} name="headers">
+                  <TextArea
+                    rows={4}
+                    placeholder={t("additionalHeadersDescription")}
+                    onContextMenu={() =>
+                      contextMenu.show([
+                        { key: "copy", label: t("copy") },
+                        { key: "paste", label: t("paste") },
+                      ])
+                    }
+                  />
+                </Form.Item>
+              );
+            }}
+          </Form.Item>
+        </Form>
+      </Modal>
+    );
+  },
+);

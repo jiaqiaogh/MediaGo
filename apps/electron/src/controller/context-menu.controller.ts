@@ -1,22 +1,27 @@
-import { type ContextMenuItem, IPC } from "@mediago/common";
+import { provide } from "@inversifyjs/binding-decorators";
 import {
-  type IpcMainInvokeEvent,
+  type ContextMenuItem,
+  type Controller,
+  IPC,
+} from "@mediago/shared-common";
+import { handle } from "../core/decorators";
+import { TYPES } from "../types/symbols";
+import {
+  type IpcMainEvent,
   Menu,
   type MenuItem,
   type MenuItemConstructorOptions,
 } from "electron";
-import type { IpcRegistrar } from "../core/ipc";
+import { injectable } from "inversify";
 
-export default class ContextMenuController {
-  register(ipc: IpcRegistrar): void {
-    ipc.handleTrusted(
-      IPC.contextMenu.show,
-      (_event: IpcMainInvokeEvent, items: ContextMenuItem[]) =>
-        this.show(items),
-    );
-  }
-
-  async show(items: ContextMenuItem[]): Promise<string | null> {
+@injectable()
+@provide(TYPES.Controller)
+export default class ContextMenuController implements Controller {
+  @handle(IPC.contextMenu.show)
+  async show(
+    e: IpcMainEvent,
+    items: ContextMenuItem[],
+  ): Promise<string | null> {
     return new Promise((resolve) => {
       let resolved = false;
 
@@ -24,12 +29,6 @@ export default class ContextMenuController {
         (item) => {
           if (item.type === "separator") {
             return { type: "separator" as const };
-          }
-          if (item.role) {
-            return {
-              label: item.label,
-              role: item.role,
-            };
           }
           return {
             label: item.label,

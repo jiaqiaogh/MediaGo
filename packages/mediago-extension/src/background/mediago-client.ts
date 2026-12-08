@@ -5,28 +5,12 @@ import type {
   LocalizedMessage,
   ServerStatus,
 } from "@/shared/types";
-import type {
-  HLSMediaInfo,
-  HLSPlaylistType,
-  HLSVariantInfo,
-} from "@mediago/common";
-import { resolveLanguage, type SupportedLanguage } from "../i18n/language";
-import { validateDownloadImportResponse } from "./mediago-response";
 
 /* --------------------------- helpers --------------------------- */
 
 function withApiKey(headers: HeadersInit, apiKey?: string): HeadersInit {
   if (!apiKey) return headers;
   return { ...headers, "X-API-Key": apiKey };
-}
-
-function isValidHttpUrl(value: string): boolean {
-  try {
-    const parsed = new URL(value);
-    return parsed.protocol === "http:" || parsed.protocol === "https:";
-  } catch {
-    return false;
-  }
 }
 
 function joinUrl(base: string, path: string): string {
@@ -65,109 +49,6 @@ interface ImportResult {
 interface HttpConfig {
   serverUrl: string;
   apiKey?: string;
-  language: SupportedLanguage;
-}
-
-function requestHeaders(config: HttpConfig, headers: HeadersInit): HeadersInit {
-  return withApiKey(
-    { ...headers, "Accept-Language": config.language },
-    config.apiKey,
-  );
-}
-
-interface InspectSourceResponse {
-  id: string;
-  url: string;
-  playlistType: HLSPlaylistType;
-  maxQuality?: string;
-  variants: HLSVariantInfo[];
-  error?: string;
-}
-
-function storedHeadersToArray(headers?: string): string[] {
-  if (!headers) return [];
-  try {
-    const parsed = JSON.parse(headers) as unknown;
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-      return Object.entries(parsed as Record<string, unknown>).map(
-        ([name, value]) => `${name}:${String(value)}`,
-      );
-    }
-  } catch {
-    // Current sources use newline-separated headers.
-  }
-  return headers
-    .replace(/\r\n/g, "\n")
-    .split("\n")
-    .map((header) => header.trim())
-    .filter(Boolean);
-}
-
-function inspectedMediaInfo(result?: InspectSourceResponse): HLSMediaInfo {
-  if (!result || result.error) {
-    return { status: "failed", playlistType: "unknown", variants: [] };
-  }
-  return {
-    status: "ready",
-    playlistType: result.playlistType,
-    maxQuality: result.maxQuality,
-    variants: result.variants,
-  };
-}
-
-/** Inspect sniffed HLS sources through the configured Desktop/Docker Core. */
-export async function inspectSources(
-  settings: ExtensionSettings,
-  sources: DetectedSource[],
-): Promise<DetectedSource[]> {
-  const config = httpConfigFor(settings);
-  if (!config || sources.length === 0) {
-    return sources.map((source) => ({
-      ...source,
-      mediaInfo: inspectedMediaInfo(),
-    }));
-  }
-
-  try {
-    const requests: Promise<InspectSourceResponse[]>[] = [];
-    for (let index = 0; index < sources.length; index += 20) {
-      const chunk = sources.slice(index, index + 20);
-      requests.push(
-        fetch(joinUrl(config.serverUrl, "/api/sources/inspect"), {
-          method: "POST",
-          headers: requestHeaders(config, {
-            "Content-Type": "application/json",
-            Accept: "application/json",
-          }),
-          body: JSON.stringify({
-            sources: chunk.map((source) => ({
-              id: source.id,
-              url: source.url,
-              headers: storedHeadersToArray(source.headers),
-            })),
-          }),
-          signal: AbortSignal.timeout(6_000),
-        }).then(async (res) => {
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          const body = (await res.json()) as {
-            data?: { sources?: InspectSourceResponse[] };
-          };
-          return body.data?.sources ?? [];
-        }),
-      );
-    }
-    const results = (await Promise.all(requests)).flat();
-    const inspections = new Map(results.map((result) => [result.id, result]));
-    return sources.map((source) => ({
-      ...source,
-      mediaInfo: inspectedMediaInfo(inspections.get(source.id)),
-    }));
-  } catch {
-    return sources.map((source) => ({
-      ...source,
-      mediaInfo: inspectedMediaInfo(),
-    }));
-  }
 }
 
 /**
@@ -179,7 +60,7 @@ async function probeHttp(config: HttpConfig): Promise<ServerStatus> {
   try {
     const res = await fetch(joinUrl(config.serverUrl, "/healthy"), {
       method: "GET",
-      headers: requestHeaders(config, { Accept: "application/json" }),
+      headers: withApiKey({ Accept: "application/json" }, config.apiKey),
       signal: AbortSignal.timeout(1500),
     });
     if (!res.ok) {
@@ -206,15 +87,14 @@ async function importViaHttp(
   try {
     const res = await fetch(joinUrl(config.serverUrl, "/api/downloads"), {
       method: "POST",
-      headers: requestHeaders(config, {
-        "Content-Type": "application/json",
-        Accept: "application/json",
-      }),
+      headers: withApiKey(
+        { "Content-Type": "application/json", Accept: "application/json" },
+        config.apiKey,
+      ),
       body: JSON.stringify({
         tasks: sourcesToTasks(sources),
         startDownload: opts.startDownload,
       }),
-      signal: AbortSignal.timeout(15_000),
     });
     if (!res.ok) {
       let message = `HTTP ${res.status}`;
@@ -226,11 +106,7 @@ async function importViaHttp(
       }
       return { ok: false, count: 0, error: message };
     }
-    const downloadIds = validateDownloadImportResponse(
-      (await res.json()) as unknown,
-      sources.length,
-    );
-    return { ok: true, count: downloadIds.length };
+    return { ok: true, count: sources.length };
   } catch (err) {
     return { ok: false, count: 0, error: errorToText(err) };
   }
@@ -239,18 +115,35 @@ async function importViaHttp(
 /* --------------------------- Schema path --------------------------- */
 
 /**
- * Build a review-only Share Intent deeplink. Electron's main process
- * validates and queues this payload, then the renderer opens the existing
- * download form through IPC. Scheme invocations never create tasks directly.
+ * Build a single-task deeplink that reuses MediaGo's existing renderer
+ * route protocol — see `apps/ui/src/hooks/use-url-invoke.ts`:
+ *
+ *   mediago-community://index.html/?n=1&silent=1&url=…&name=…&type=…&headers=…
+ *
+ * The Electron main window just `window.loadURL(url)`s this; the
+ * renderer's `useUrlInvoke` hook parses `location.search`, picks up
+ * the task, and calls `createDownloadTasks` against the in-process
+ * Go Core. `n=1` is the trigger flag; `silent=1` skips the download
+ * form dialog.
+ *
+ * Because the route binds a *single* task into query params, batch
+ * imports are serialised (one deeplink at a time) in `importViaSchema`.
  */
+interface SchemaFlags {
+  silent: boolean;
+  downloadNow: boolean;
+}
 
-function buildTaskDeeplink(source: DetectedSource): string {
+function buildTaskDeeplink(source: DetectedSource, flags: SchemaFlags): string {
   const params = new URLSearchParams();
-  params.set("v", "1");
+  params.set("n", "1"); // required trigger for useUrlInvoke
+  if (flags.silent) params.set("silent", "1");
+  if (flags.downloadNow) params.set("downloadNow", "1");
   params.set("url", source.url);
   if (source.name) params.set("name", source.name);
   params.set("type", source.type);
-  return `${MEDIAGO_SCHEME}://share?${params.toString()}`;
+  if (source.headers) params.set("headers", source.headers);
+  return `${MEDIAGO_SCHEME}://index.html/?${params.toString()}`;
 }
 
 /**
@@ -296,6 +189,7 @@ function schemaError(err: unknown): LocalizedMessage | string {
 
 async function importViaSchema(
   sources: DetectedSource[],
+  flags: SchemaFlags,
 ): Promise<ImportResult> {
   // `chrome.tabs.update` navigates THE single active tab — there's
   // no way to chain more than one scheme invocation without racing
@@ -309,15 +203,8 @@ async function importViaSchema(
       error: { key: "errors.schemaBatchNotSupported" },
     };
   }
-  if (sources[0].headers) {
-    return {
-      ok: false,
-      count: 0,
-      error: { key: "errors.schemaHeadersNotSupported" },
-    };
-  }
   try {
-    await openDeeplink(buildTaskDeeplink(sources[0]));
+    await openDeeplink(buildTaskDeeplink(sources[0], flags));
     return { ok: true, count: 1 };
   } catch (err) {
     return { ok: false, count: 0, error: schemaError(err) };
@@ -325,11 +212,13 @@ async function importViaSchema(
 }
 
 async function probeSchemaPing(): Promise<ServerStatus> {
-  // There is no silent way to probe an OS protocol handler. The test opens
-  // MediaGo without a task; if no handler exists, Chrome shows its standard
-  // unsupported-protocol prompt.
+  // No silent way to probe an OS protocol handler. Open the renderer
+  // root (no `n=1` so useUrlInvoke is a no-op) — if the OS has a
+  // registered handler the window surfaces; if not, Chrome shows its
+  // "no app handles this URL" sheet and the user knows to install the
+  // Desktop build.
   try {
-    await openDeeplink(`${MEDIAGO_SCHEME}://open`);
+    await openDeeplink(`${MEDIAGO_SCHEME}://index.html/`);
     return { ok: true, message: { key: "errors.schemaInvoked" } };
   } catch (err) {
     return { ok: false, message: schemaError(err) };
@@ -343,16 +232,14 @@ async function probeSchemaPing(): Promise<ServerStatus> {
  * by the popup's status badge and the test button.
  */
 export function httpConfigFor(settings: ExtensionSettings): HttpConfig | null {
-  const language = resolveLanguage(settings.language);
   if (settings.mode === "desktop-http") {
-    return { serverUrl: DESKTOP_HTTP_BASE, language };
+    return { serverUrl: DESKTOP_HTTP_BASE };
   }
   if (settings.mode === "docker-http") {
-    if (!settings.serverUrl || !isValidHttpUrl(settings.serverUrl)) return null;
+    if (!settings.serverUrl) return null;
     return {
       serverUrl: settings.serverUrl,
       apiKey: settings.apiKey || undefined,
-      language,
     };
   }
   return null;
@@ -362,15 +249,11 @@ export async function probe(
   mode: ExtensionSettings["mode"],
   serverUrl: string,
   apiKey?: string,
-  language = resolveLanguage(undefined),
 ): Promise<ServerStatus> {
   if (mode === "desktop-schema") return probeSchemaPing();
   const base = mode === "desktop-http" ? DESKTOP_HTTP_BASE : serverUrl;
   if (!base) return { ok: false, message: { key: "errors.serverUrlRequired" } };
-  if (!isValidHttpUrl(base)) {
-    return { ok: false, message: { key: "errors.dockerServerInvalidUrl" } };
-  }
-  return probeHttp({ serverUrl: base, apiKey, language });
+  return probeHttp({ serverUrl: base, apiKey });
 }
 
 /**
@@ -386,18 +269,14 @@ export async function importSources(
 
   switch (settings.mode) {
     case "desktop-schema":
-      return importViaSchema(sources);
+      return importViaSchema(sources, {
+        silent: settings.schemaSilent,
+        downloadNow: settings.downloadNow,
+      });
     case "desktop-http":
-      return importViaHttp(
-        {
-          serverUrl: DESKTOP_HTTP_BASE,
-          language: resolveLanguage(settings.language),
-        },
-        sources,
-        {
-          startDownload: settings.downloadNow,
-        },
-      );
+      return importViaHttp({ serverUrl: DESKTOP_HTTP_BASE }, sources, {
+        startDownload: settings.downloadNow,
+      });
     case "docker-http":
       if (!settings.serverUrl) {
         return {
@@ -406,19 +285,8 @@ export async function importSources(
           error: { key: "errors.dockerNotConfigured" },
         };
       }
-      if (!isValidHttpUrl(settings.serverUrl)) {
-        return {
-          ok: false,
-          count: 0,
-          error: { key: "errors.dockerServerInvalidUrl" },
-        };
-      }
       return importViaHttp(
-        {
-          serverUrl: settings.serverUrl,
-          apiKey: settings.apiKey || undefined,
-          language: resolveLanguage(settings.language),
-        },
+        { serverUrl: settings.serverUrl, apiKey: settings.apiKey || undefined },
         sources,
         { startDownload: settings.downloadNow },
       );

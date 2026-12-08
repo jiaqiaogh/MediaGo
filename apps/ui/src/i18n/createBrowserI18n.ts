@@ -2,7 +2,7 @@ import {
   BASE_I18N_OPTIONS,
   i18nResources,
   SUPPORTED_LANGUAGES,
-} from "@mediago/common";
+} from "@mediago/shared-common";
 import { createInstance, i18n, type InitOptions, type Resource } from "i18next";
 import LanguageDetector from "i18next-browser-languagedetector";
 import { initReactI18next } from "react-i18next";
@@ -18,7 +18,7 @@ export interface CreateBrowserI18nOptions extends BrowserResourceOptions {
 const buildTranslationBundle = (
   language: (typeof SUPPORTED_LANGUAGES)[number],
 ) => {
-  const translation = { ...i18nResources[language] };
+  const translation: Record<string, string> = { ...i18nResources[language] };
 
   Object.assign(translation, i18nResources[language]);
 

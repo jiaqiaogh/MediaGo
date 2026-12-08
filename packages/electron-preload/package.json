@@ -6,7 +6,6 @@
   "types": "./build/index.d.cts",
   "exports": {
     ".": "./build/index.cjs",
-    "./browser-view": "./build/browser-view.cjs",
     "./package.json": "./package.json"
   },
   "author": "caorushizi",
@@ -21,12 +20,15 @@
     "build"
   ],
   "devDependencies": {
-    "@types/node": "^26.3.0",
-    "electron": "43.8.3",
-    "tsdown": "^0.22.14",
-    "typescript": "^7.0.2"
+    "@types/node": "^24.7.2",
+    "typescript": "^6.0.2",
+    "electron": "41.1.0",
+    "esbuild": "^0.25.10",
+    "tsdown": "^0.15.9",
+    "tsx": "^4.11.0"
   },
   "dependencies": {
-    "@mediago/common": "workspace:*"
-  }
+    "@mediago/shared-common": "workspace:*"
+  },
+  "module": "./build/index.js"
 }

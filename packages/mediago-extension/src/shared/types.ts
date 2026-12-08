@@ -1,16 +1,15 @@
-import type { PageCandidate } from "@mediago/browser-extension/site-adapters";
-import type { DownloadType, HLSMediaInfo } from "@mediago/common";
+import type { DownloadType } from "@mediago/shared-common";
 
 /**
  * UI language choice persisted in extension settings.
  *
  * - `system` — follow the browser UI language (`chrome.i18n.getUILanguage()`).
- * - `zh` / `en` / `it` — hard-pinned.
+ * - `zh` / `en` — hard-pinned.
  *
- * This maps 1:1 to the language radio on the options
+ * This maps 1:1 to the "跟随系统 / 中文 / English" radio on the options
  * page and is resolved to a concrete locale at i18n bootstrap time.
  */
-export type ExtensionLanguage = "system" | "zh" | "en" | "it" | "zh-TW";
+export type ExtensionLanguage = "system" | "zh" | "en";
 
 /**
  * Wire-format for localisable text produced in the service worker and
@@ -43,10 +42,8 @@ export interface DetectedSource {
   name: string;
   /** Which MediaGo downloader should handle this source. */
   type: DownloadType;
-  /** Newline-separated request headers for replay by the downloader. */
+  /** Serialised request headers (JSON) for replay by the downloader. */
   headers?: string;
-  /** Ephemeral HLS inspection metadata used to group and label sources. */
-  mediaInfo?: HLSMediaInfo;
   /** Wall-clock time of detection (ms since epoch). */
   detectedAt: number;
 }
@@ -56,10 +53,12 @@ export interface DetectedSource {
  * over to MediaGo. Explicitly chosen by the user — no auto-detection,
  * no silent fallback.
  *
- * - `desktop-schema`  →  open MediaGo Desktop with a review-only Share
- *                        Intent (`mediago-community://share?…`).
- *                        No server URL / apiKey needed.
- * - `desktop-http`    →  POST `http://127.0.0.1:39719/api/downloads`
+ * - `desktop-schema`  →  navigate via MediaGo's existing renderer-route
+ *                        deeplink (`mediago-community://index.html/?n=1&…`)
+ *                        so the locally-installed MediaGo Desktop app
+ *                        receives the task through its `useUrlInvoke`
+ *                        hook. No URL / apiKey needed.
+ * - `desktop-http`    →  POST `http://127.0.0.1:9900/api/downloads`
  *                        against the Go Core embedded in a running
  *                        Desktop process. No apiKey (Desktop doesn't
  *                        enable auth by default).
@@ -85,18 +84,27 @@ export interface ExtensionSettings {
   /**
    * Whether to start downloading immediately after the task lands on
    * MediaGo, or just append it to the list for the user to start
-   * manually. Applies to HTTP modes only and is sent as
-   * `startDownload` in the POST body. Schema always opens a review
-   * dialog and never creates a task automatically.
+   * manually. Applies to **both** modes:
+   * - HTTP: sent as `startDownload` in the POST body.
+   * - Schema: encoded as `downloadNow=1` in the deeplink URL.
    */
   downloadNow: boolean;
+  /**
+   * Schema-only knob. When `true` (default), the deeplink carries
+   * `silent=1` so MediaGo adds the task without prompting. When
+   * `false`, MediaGo Desktop opens its download form dialog prefilled
+   * with the sniffed values so the user can tweak name / folder /
+   * type before committing.
+   *
+   * Has no effect in HTTP modes — HTTP imports are always silent
+   * because there's no interactive UI in that path.
+   */
+  schemaSilent: boolean;
   /**
    * UI language for popup / options. Defaults to `"system"`, matching
    * the behaviour of the main app (`apps/ui`'s AppStore.language).
    */
   language: ExtensionLanguage;
-  /** Show the add-to-MediaGo shortcut on directly supported pages. */
-  pageQuickActionEnabled: boolean;
 }
 
 /** Reachability probe result for the configured MediaGo server. */
@@ -121,9 +129,6 @@ export interface ServerStatus {
 export type ExtensionMessage =
   | { type: "GET_SOURCES"; tabId: number }
   | { type: "CLEAR_SOURCES"; tabId: number }
-  | { type: "ADD_CURRENT_PAGE_TO_POPUP" }
-  | { type: "ADD_PAGE_CANDIDATE_TO_POPUP"; candidate: PageCandidate }
-  | { type: "GET_PAGE_ACTION_CONFIG" }
   | { type: "IMPORT_SOURCES"; sources: DetectedSource[] }
   | { type: "GET_SETTINGS" }
   | { type: "SAVE_SETTINGS"; settings: ExtensionSettings }
@@ -134,39 +139,9 @@ export type ExtensionMessage =
       apiKey: string;
     };
 
-/** Notification sent to a supported page after its top-level URL changes. */
-export interface PageContextChangedMessage {
-  type: "PAGE_CONTEXT_CHANGED";
-}
-
-export type PageActionErrorCode =
-  | "INVALID_SENDER"
-  | "TAB_UNAVAILABLE"
-  | "UNSUPPORTED_PAGE"
-  | "SOURCE_UPDATE_FAILED"
-  | "PAGE_CHANGED"
-  | "TAB_INACTIVE"
-  | "WINDOW_UNAVAILABLE"
-  | "POPUP_OPEN_FAILED"
-  | "INTERNAL_ERROR";
-
-export type PageActionResult =
-  | { type: "PAGE_ACTION_RESULT"; ok: true }
-  | {
-      type: "PAGE_ACTION_RESULT";
-      ok: false;
-      error: PageActionErrorCode;
-    };
-
-export interface PageActionConfig {
-  language: ExtensionLanguage;
-  pageQuickActionEnabled: boolean;
-}
-
 export type ExtensionResponse =
   | { type: "SOURCES"; sources: DetectedSource[] }
   | { type: "SETTINGS"; settings: ExtensionSettings }
-  | { type: "PAGE_ACTION_CONFIG"; config: PageActionConfig }
   | { type: "STATUS"; status: ServerStatus }
   | {
       type: "IMPORT_RESULT";
@@ -174,5 +149,4 @@ export type ExtensionResponse =
       count: number;
       error?: LocalizedMessage | string;
     }
-  | PageActionResult
   | { type: "OK" };

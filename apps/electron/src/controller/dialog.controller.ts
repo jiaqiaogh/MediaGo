@@ -1,31 +1,35 @@
-import fs from "node:fs/promises";
+import { provide } from "@inversifyjs/binding-decorators";
 import {
+  type Controller,
   type DialogOpenOptions,
   type DialogSaveOptions,
   IPC,
-} from "@mediago/common";
-import { dialog, type IpcMainInvokeEvent } from "electron";
+} from "@mediago/shared-common";
+import { handle } from "../core/decorators";
 import { i18n } from "../core/i18n";
-import type { IpcRegistrar } from "../core/ipc";
-import type MainWindow from "../windows/main.window";
+import { TYPES } from "../types/symbols";
+import { dialog, type IpcMainEvent } from "electron";
+import fs from "node:fs/promises";
+import { inject, injectable } from "inversify";
+import MainWindow from "../windows/main.window";
 
-export default class DialogController {
-  constructor(private readonly mainWindow: MainWindow) {}
+@injectable()
+@provide(TYPES.Controller)
+export default class DialogController implements Controller {
+  constructor(
+    @inject(MainWindow)
+    private readonly mainWindow: MainWindow,
+  ) {}
 
-  register(ipc: IpcRegistrar): void {
-    ipc.handleTrusted(
-      IPC.dialog.open,
-      (_event: IpcMainInvokeEvent, options: DialogOpenOptions) =>
-        this.open(options),
-    );
-    ipc.handleTrusted(
-      IPC.dialog.save,
-      (_event: IpcMainInvokeEvent, options: DialogSaveOptions) =>
-        this.save(options),
-    );
+  @handle(IPC.dialog.directoryPath)
+  async directoryPath(_e: IpcMainEvent, path: string): Promise<string> {
+    if (!path) return "";
+    const info = await fs.stat(path);
+    return info.isDirectory() ? path : "";
   }
 
-  async open(options: DialogOpenOptions): Promise<string[]> {
+  @handle(IPC.dialog.open)
+  async open(e: IpcMainEvent, options: DialogOpenOptions): Promise<string[]> {
     const window = this.mainWindow.window;
     if (!window) return Promise.reject(i18n.t("noMainWindow"));
 
@@ -42,16 +46,19 @@ export default class DialogController {
 
     if (result.canceled) return [];
 
+    // Optionally read file content instead of returning paths
     if (options.readContent && options.type === "file") {
-      return Promise.all(
-        result.filePaths.map((filePath) => fs.readFile(filePath, "utf-8")),
+      const contents = await Promise.all(
+        result.filePaths.map((p) => fs.readFile(p, "utf-8")),
       );
+      return contents;
     }
 
     return result.filePaths;
   }
 
-  async save(options: DialogSaveOptions): Promise<string> {
+  @handle(IPC.dialog.save)
+  async save(e: IpcMainEvent, options: DialogSaveOptions): Promise<string> {
     const window = this.mainWindow.window;
     if (!window) return Promise.reject(i18n.t("noMainWindow"));
 

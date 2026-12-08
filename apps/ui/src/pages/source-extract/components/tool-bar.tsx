@@ -1,39 +1,36 @@
+import { EyeInvisibleOutlined } from "@ant-design/icons";
 import { useMemoizedFn } from "ahooks";
-import {
-  ArrowLeft,
-  ArrowRight,
-  Combine,
-  EyeOff,
-  House,
-  PanelRightOpen,
-  RefreshCw,
-  Smartphone,
-  Star,
-  X,
-} from "lucide-react";
-import { type KeyboardEvent, useMemo, useState } from "react";
+import { Input, Tooltip } from "antd";
+import { type KeyboardEvent, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { toast } from "@/components/ui/toast";
 import { useShallow } from "zustand/react/shallow";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
-import { appStoreSelector, useAppStore } from "@/store/app";
+  BackIcon,
+  CloseIcon,
+  FavFillIcon,
+  FavIcon,
+  HomeIcon,
+  PCIcon,
+  PhoneIcon,
+  RefreshIcon,
+  SendIcon,
+  ShareIcon,
+} from "@/assets/svg";
+import { IconButton } from "@/components/icon-button";
+import {
+  appStoreSelector,
+  setAppStoreSelector,
+  useAppStore,
+} from "@/store/app";
 import {
   BrowserStatus,
   browserNavSelector,
-  browserSourcePanelSelector,
   PageMode,
-  browserActionsSelector,
+  setBrowserSelector,
   useBrowserStore,
 } from "@/store/browser";
-import { cn } from "@/utils";
+import { themeSelector, useSessionStore } from "@/store/session";
+import { cn, getFavIcon } from "@/utils";
 import { useBrowserActions } from "@/hooks/use-browser-actions";
 import { useFavorites } from "@/hooks/use-favorites";
 import { usePlatform } from "@/hooks/use-platform";
@@ -45,31 +42,24 @@ interface Props {
 export function ToolBar({ page }: Props) {
   const { data: favoriteList, addFavorite, removeFavorite } = useFavorites();
   const { browser, app, contextMenu } = usePlatform();
-  const { goBack, goHome, goto, reload } = useBrowserActions();
+  const { goto, goHome } = useBrowserActions();
+  const { theme } = useSessionStore(useShallow(themeSelector));
   const store = useBrowserStore(useShallow(browserNavSelector));
-  const { sourceCount, sourcePanelCollapsed } = useBrowserStore(
-    useShallow(browserSourcePanelSelector),
-  );
-  const { setSourcePanelCollapsed, updateTab } = useBrowserStore(
-    useShallow(browserActionsSelector),
-  );
+  const { setBrowserStore } = useBrowserStore(useShallow(setBrowserSelector));
   const appStore = useAppStore(useShallow(appStoreSelector));
-  const [switchingDeviceMode, setSwitchingDeviceMode] = useState(false);
+  const { setAppStore } = useAppStore(useShallow(setAppStoreSelector));
   const { t } = useTranslation();
 
   const disabled =
     store.status !== BrowserStatus.Loaded || store.mode !== PageMode.Browser;
 
-  const onToggleDeviceMode = useMemoizedFn(async () => {
-    if (switchingDeviceMode) return;
-    setSwitchingDeviceMode(true);
-    try {
-      await browser.setDeviceMode(store.tabId, !store.isMobile);
-    } catch {
-      toast.add({ title: t("switchDeviceModeFailed"), type: "error" });
-    } finally {
-      setSwitchingDeviceMode(false);
-    }
+  // Set default UA
+  const onSetDefaultUA = useMemoizedFn(() => {
+    const nextMode = !appStore.isMobile;
+    browser.setUserAgent(nextMode);
+    setAppStore({
+      isMobile: nextMode,
+    });
   });
 
   const curIsFavorite = useMemo(() => {
@@ -84,13 +74,16 @@ export function ToolBar({ page }: Props) {
   );
 
   const onClickGoBack = useMemoizedFn(async () => {
-    await goBack(store.tabId);
+    const back = await browser.back();
+    if (!back) {
+      setBrowserStore({ url: "", title: "", mode: PageMode.Default });
+    }
   });
 
   const onInputContextMenu = useMemoizedFn(() => {
     contextMenu.show([
-      { key: "copy", label: t("copy"), role: "copy" },
-      { key: "paste", label: t("paste"), role: "paste" },
+      { key: "copy", label: t("copy") },
+      { key: "paste", label: t("paste") },
     ]);
   });
 
@@ -103,189 +96,120 @@ export function ToolBar({ page }: Props) {
     if (curIsFavorite) {
       await removeFavorite(curIsFavorite.id);
     } else {
+      const icon = getFavIcon(store.url);
       await addFavorite({
         url: store.url,
         title: store.title || store.url,
+        icon,
       });
     }
   });
 
   const onCombineToHome = useMemoizedFn(() => {
-    app.combineToHomePage();
+    app.combineToHomePage({
+      url: store.url,
+      sourceList: [],
+    });
   });
 
-  const onExpandSourcePanel = useMemoizedFn(() => {
-    setSourcePanelCollapsed(false);
-  });
-
-  const expandSourcePanelLabel = `${t("expand")} · ${t("sniffedResourceCount", {
-    count: sourceCount,
-  })}`;
+  const iconColor = theme === "dark" ? "white" : "black";
 
   return (
-    <div className="flex h-11 shrink-0 flex-row items-center gap-2 border-b bg-surface px-3">
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        className={cn(
-          "text-muted-foreground hover:text-foreground",
-          store.isMobile &&
-            "bg-surface-selected text-brand hover:bg-surface-selected hover:text-brand",
-          switchingDeviceMode && "cursor-progress",
-        )}
-        title={store.isMobile ? t("disableMobileMode") : t("enableMobileMode")}
-        aria-label={
-          store.isMobile ? t("disableMobileMode") : t("enableMobileMode")
+    <div
+      className={cn(
+        "flex flex-row items-center gap-2 bg-white px-3 py-2 dark:bg-[#1F2024]",
+        {
+          "rounded-lg": !page,
+        },
+      )}
+    >
+      <IconButton
+        title={t("switchToMobileMode")}
+        onClick={onSetDefaultUA}
+        icon={
+          appStore.isMobile ? (
+            <PhoneIcon fill={iconColor} />
+          ) : (
+            <PCIcon fill={iconColor} />
+          )
         }
-        aria-pressed={store.isMobile}
-        disabled={switchingDeviceMode}
-        onClick={onToggleDeviceMode}
-      >
-        <Smartphone />
-      </Button>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        className="text-muted-foreground hover:text-foreground"
+      />
+      <IconButton
         disabled={disabled}
         title={t("home")}
-        aria-label={t("home")}
-        onClick={() => goHome(store.tabId)}
-      >
-        <House />
-      </Button>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        className="text-muted-foreground hover:text-foreground"
+        onClick={goHome}
+        icon={<HomeIcon fill={iconColor} />}
+      />
+      <IconButton
         disabled={store.mode === PageMode.Default}
         title={t("back")}
-        aria-label={t("back")}
         onClick={onClickGoBack}
-      >
-        <ArrowLeft />
-      </Button>
+        icon={<BackIcon fill={iconColor} />}
+      />
       {store.mode === PageMode.Browser &&
       store.status === BrowserStatus.Loading ? (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="text-muted-foreground hover:text-foreground"
+        <IconButton
           title={t("cancle")}
-          aria-label={t("cancle")}
-          onClick={() => goHome(store.tabId)}
-        >
-          <X />
-        </Button>
+          onClick={goHome}
+          icon={<CloseIcon fill={iconColor} />}
+        />
       ) : (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="text-muted-foreground hover:text-foreground"
+        <IconButton
           disabled={disabled}
           title={t("refresh")}
-          aria-label={t("refresh")}
-          onClick={() => reload(store.tabId)}
-        >
-          <RefreshCw />
-        </Button>
+          onClick={() => goto(store.url)}
+          icon={<RefreshIcon fill={iconColor} />}
+        />
       )}
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        className="text-muted-foreground hover:text-foreground"
+      <IconButton
         title={curIsFavorite ? t("cancelFavorite") : t("favorite")}
-        aria-label={curIsFavorite ? t("cancelFavorite") : t("favorite")}
         onClick={onClickAddFavorite}
         disabled={disabled}
-      >
-        <Star className={cn(curIsFavorite && "fill-current")} />
-      </Button>
-      <div className="relative min-w-0 flex-1">
-        {appStore.privacy ? (
-          <TooltipProvider>
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <button
-                    type="button"
-                    aria-label={t("privacy")}
-                    className="absolute left-3 top-1/2 z-10 flex -translate-y-1/2 cursor-pointer items-center rounded-sm text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring"
-                  />
-                }
-              >
-                <EyeOff className="size-4" />
-              </TooltipTrigger>
-              <TooltipContent side="top">{t("privacy")}</TooltipContent>
+        icon={
+          curIsFavorite ? (
+            <FavFillIcon fill={iconColor} />
+          ) : (
+            <FavIcon
+              fill={iconColor}
+              stroke={theme === "dark" ? "#B4B4B4" : "#020817"}
+            />
+          )
+        }
+      />
+      <Input
+        key="url-input"
+        value={store.url}
+        onChange={(e) => {
+          const url = e.target.value;
+          setBrowserStore({ url });
+        }}
+        onFocus={(e) => {
+          e.target.select();
+        }}
+        onKeyDown={onInputKeyDown}
+        onContextMenu={onInputContextMenu}
+        placeholder={t("pleaseEnterUrl")}
+        prefix={
+          appStore.privacy ? (
+            <Tooltip placement="top" title={t("privacy")}>
+              <EyeInvisibleOutlined />
             </Tooltip>
-          </TooltipProvider>
-        ) : null}
-        <Input
-          key="url-input"
-          className={cn("h-8", { "pl-9": appStore.privacy })}
-          value={store.url}
-          onChange={(e) => {
-            const url = e.target.value;
-            updateTab(store.tabId, { url });
-          }}
-          onFocus={(e) => {
-            e.currentTarget.select();
-          }}
-          onKeyDown={onInputKeyDown}
-          onContextMenu={onInputContextMenu}
-          placeholder={t("pleaseEnterUrl")}
-        />
-      </div>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        className="text-muted-foreground hover:text-foreground"
+          ) : undefined
+        }
+      />
+      <IconButton
         title={t("visit")}
-        aria-label={t("visit")}
         onClick={onClickEnter}
         disabled={!store.url}
-      >
-        <ArrowRight />
-      </Button>
-      {sourcePanelCollapsed && sourceCount > 0 ? (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="relative overflow-visible text-muted-foreground hover:text-foreground"
-          title={expandSourcePanelLabel}
-          aria-label={expandSourcePanelLabel}
-          onClick={onExpandSourcePanel}
-        >
-          <PanelRightOpen />
-          <Badge
-            variant="destructive"
-            className="pointer-events-none absolute -right-1 -top-1 h-4 min-w-4 px-1 text-[10px] leading-none tabular-nums shadow-sm"
-          >
-            {sourceCount > 99 ? "99+" : sourceCount}
-          </Badge>
-        </Button>
-      ) : null}
-      {page ? (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="text-muted-foreground hover:text-foreground"
+        icon={<SendIcon fill={iconColor} />}
+      />
+      {page && (
+        <IconButton
           title={t("mergeToMainWindow")}
-          aria-label={t("mergeToMainWindow")}
           onClick={onCombineToHome}
-        >
-          <Combine />
-        </Button>
-      ) : null}
+          icon={<ShareIcon className="rotate-180" fill={iconColor} />}
+        />
+      )}
     </div>
   );
 }

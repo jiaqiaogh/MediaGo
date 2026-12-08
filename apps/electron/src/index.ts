@@ -1,8 +1,12 @@
-import path from "node:path";
+import "./utils/sentry";
+import "reflect-metadata";
+import { buildProviderModule } from "@inversifyjs/binding-decorators";
 import { app, protocol } from "electron";
-import ElectronApp, { createElectronApp } from "./app";
-import { registerGracefulQuit } from "./lifecycle";
+import { Container } from "inversify";
+import ElectronApp from "./app";
 import { defaultScheme, noop } from "./utils";
+import isDev from "electron-is-dev";
+import path from "node:path";
 
 if (process.env.PORTABLE_EXECUTABLE_DIR) {
   app.setPath(
@@ -11,49 +15,26 @@ if (process.env.PORTABLE_EXECUTABLE_DIR) {
   );
 }
 
+const container = new Container({
+  defaultScope: "Singleton",
+});
+
 const gotTheLock = app.requestSingleInstanceLock();
-let mediagoApp: ElectronApp | null = null;
-let mediagoReady = false;
-const pendingCommandLines: string[][] = [process.argv];
-const pendingProtocolUrls: string[] = [];
 
-app.on("open-url", (event, url) => {
-  event.preventDefault();
-  if (mediagoApp) {
-    mediagoApp.handleExternalUrl(url, mediagoReady);
-  } else {
-    pendingProtocolUrls.push(url);
+if (process.defaultApp) {
+  if (process.argv.length >= 2) {
+    app.setAsDefaultProtocolClient(defaultScheme, process.execPath, [
+      path.resolve(process.argv[1]),
+    ]);
   }
-});
-
-app.on("second-instance", (_event, commandLine) => {
-  if (mediagoApp) {
-    mediagoApp.handleSecondInstance(commandLine, mediagoReady);
-  } else {
-    pendingCommandLines.push(commandLine);
-  }
-});
-
-registerGracefulQuit(
-  app,
-  async () => mediagoApp?.shutdown(),
-  (error) => console.error("Electron shutdown failed", error),
-);
+} else {
+  app.setAsDefaultProtocolClient(defaultScheme);
+}
 
 const start = async (): Promise<void> => {
   if (!gotTheLock) {
     app.quit();
     return;
-  }
-
-  if (process.defaultApp) {
-    if (process.argv.length >= 2) {
-      app.setAsDefaultProtocolClient(defaultScheme, process.execPath, [
-        path.resolve(process.argv[1]),
-      ]);
-    }
-  } else {
-    app.setAsDefaultProtocolClient(defaultScheme);
   }
 
   protocol.registerSchemesAsPrivileged([
@@ -66,20 +47,11 @@ const start = async (): Promise<void> => {
     },
   ]);
   await app.whenReady();
-  const initializedApp = createElectronApp();
-  mediagoApp = initializedApp;
-  pendingCommandLines
-    .splice(0)
-    .forEach((commandLine) =>
-      initializedApp.handleExternalCommandLine(commandLine, false),
-    );
-  pendingProtocolUrls
-    .splice(0)
-    .forEach((url) => initializedApp.handleExternalUrl(url, false));
-  await initializedApp.init();
-  mediagoReady = true;
-  initializedApp.presentPendingExternalInvocations();
+  await container.load(buildProviderModule());
+  const mediago = container.get(ElectronApp);
+  await mediago.init();
   app.on("window-all-closed", noop);
+  app.on("second-instance", mediago.secondInstance);
 };
 
 void start();

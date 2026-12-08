@@ -20,12 +20,10 @@ const computeRect = (rect: DivRect) => {
 };
 
 interface WebViewProps {
-  tabId: string;
   className?: string;
-  boundsInset?: Partial<Record<"top" | "right" | "bottom" | "left", number>>;
 }
 
-const WebView: FC<WebViewProps> = ({ tabId, className, boundsInset }) => {
+const WebView: FC<WebViewProps> = ({ className }) => {
   const webviewRef = useRef<HTMLDivElement>(null);
   const resizeObserver = useRef<ResizeObserver>(null);
   const rafId = useRef<number>(0);
@@ -44,34 +42,21 @@ const WebView: FC<WebViewProps> = ({ tabId, className, boundsInset }) => {
         const rect = computeRect(webviewRef.current.getBoundingClientRect());
         const entry = entries[0];
         const viewRect = computeRect(entry.contentRect);
-        const top = boundsInset?.top ?? 0;
-        const right = boundsInset?.right ?? 0;
-        const bottom = boundsInset?.bottom ?? 0;
-        const left = boundsInset?.left ?? 0;
-        viewRect.x += rect.x + left;
-        viewRect.y += rect.y + top;
-        viewRect.width = Math.max(0, viewRect.width - left - right);
-        viewRect.height = Math.max(0, viewRect.height - top - bottom);
-        browser.setBounds(tabId, viewRect);
+        viewRect.x += rect.x;
+        viewRect.y += rect.y;
+        browser.setBounds(viewRect);
       });
     });
 
     resizeObserver.current.observe(webviewRef.current);
-    browser.show(tabId);
+    browser.show();
 
     return () => {
       if (rafId.current) cancelAnimationFrame(rafId.current);
       resizeObserver.current?.disconnect();
-      browser.hide(tabId);
+      browser.hide();
     };
-  }, [
-    boundsInset?.bottom,
-    boundsInset?.left,
-    boundsInset?.right,
-    boundsInset?.top,
-    browser,
-    tabId,
-  ]);
+  }, []);
 
   return <div ref={webviewRef} className={cn(className)} />;
 };

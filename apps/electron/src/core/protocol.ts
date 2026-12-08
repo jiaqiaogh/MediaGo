@@ -1,42 +1,27 @@
-import path from "node:path";
+import path, { join } from "node:path";
 import { URL } from "node:url";
-import { protocol } from "electron";
+import { provide } from "@inversifyjs/binding-decorators";
+import { app, protocol } from "electron";
 import isDev from "electron-is-dev";
-import { readFile, stat } from "node:fs/promises";
+import { access, readFile } from "node:fs/promises";
+import { injectable } from "inversify";
 import mime from "mime-types";
 import { defaultScheme } from "../utils";
 
+@injectable()
+@provide()
 export default class ProtocolService {
   create(): void {
     if (isDev) return;
 
-    const rendererRoot = path.resolve(__dirname, "../renderer");
-    const indexPath = path.join(rendererRoot, "index.html");
-
     protocol.handle(defaultScheme, async (req) => {
-      let filePath = indexPath;
+      const pathName = new URL(req.url).pathname;
+      let filePath = join(__dirname, "../renderer", pathName);
       try {
-        const rawPath = new URL(req.url).pathname;
-        const decoded = decodeURIComponent(rawPath);
-        if (!decoded.includes("\\") && !decoded.includes("\0")) {
-          const candidate = path.resolve(
-            rendererRoot,
-            decoded.replace(/^\/+/, ""),
-          );
-          if (
-            candidate === rendererRoot ||
-            candidate.startsWith(rendererRoot + path.sep)
-          ) {
-            const info = await stat(candidate).catch(() => null);
-            if (info?.isFile()) {
-              filePath = candidate;
-            }
-          }
-        }
+        await access(filePath);
       } catch {
-        filePath = indexPath;
+        filePath = join(__dirname, "../renderer/index.html");
       }
-
       const mimeType = mime.lookup(filePath);
       const data = await readFile(filePath);
       return new Response(data, {

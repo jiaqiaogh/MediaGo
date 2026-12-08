@@ -4,7 +4,6 @@ package schema
 import (
 	"encoding/json"
 	"os"
-	"strings"
 
 	"caorushizi.cn/mediago/internal/logger"
 	"go.uber.org/zap"
@@ -37,35 +36,6 @@ type SchemaList struct {
 	Schemas []Schema `json:"schemas"` // schemas for all download types
 }
 
-func ytDLPSchema(downloadType string) Schema {
-	return Schema{
-		Type: downloadType,
-		Args: map[string]ArgSpec{
-			"url":      {ArgsName: []string{}},
-			"localDir": {ArgsName: []string{"-P"}},
-			"name":     {ArgsName: []string{"-o"}, Postfix: ".%(ext)s"},
-			"headers":  {ArgsName: []string{"--add-header"}},
-			"proxy":    {ArgsName: []string{"--proxy"}},
-			"__common__": {ArgsName: []string{
-				"--no-mtime",
-				"--progress",
-				"--newline",
-				"--no-colors",
-				"--no-simulate",
-				"--print",
-				"after_move:__MEDIAGO_OUTPUT__:%(filepath)s",
-			}},
-		},
-		ConsoleReg: ConsoleReg{
-			Percent: `([\d.]+)%`,
-			Speed:   `([\d.]+\s?[MKG]?i?B/s)`,
-			Error:   `(?m)^ERROR:`,
-			Start:   `\[download\] Destination:`,
-			IsLive:  ``,
-		},
-	}
-}
-
 // GetByType retrieves the Schema corresponding to the given download type
 func (sl SchemaList) GetByType(t string) (Schema, bool) {
 	for _, s := range sl.Schemas {
@@ -76,21 +46,20 @@ func (sl SchemaList) GetByType(t string) (Schema, bool) {
 	return Schema{}, false
 }
 
-// DefaultSchemas returns the canonical built-in download configuration.
+// DefaultSchemas returns the built-in default Schema configuration, kept in sync with the Node.js config.json.
 func DefaultSchemas() SchemaList {
 	return SchemaList{
 		Schemas: []Schema{
 			{
 				Type: "m3u8",
 				Args: map[string]ArgSpec{
-					"url":              {ArgsName: []string{}},
-					"localDir":         {ArgsName: []string{"--tmp-dir", "--save-dir"}},
-					"name":             {ArgsName: []string{"--save-name"}},
-					"headers":          {ArgsName: []string{"--header"}},
-					"deleteSegments":   {ArgsName: []string{"--del-after-done"}},
-					"proxy":            {ArgsName: []string{"--custom-proxy"}},
-					"ffmpegBinaryPath": {ArgsName: []string{"--ffmpeg-binary-path"}},
-					"__common__":       {ArgsName: []string{"--no-log", "--auto-select", "--ui-language", "zh-CN", "--live-real-time-merge", "--use-ffmpeg-concat-demuxer", "--check-segments-count", "false"}},
+					"url":            {ArgsName: []string{}},
+					"localDir":       {ArgsName: []string{"--tmp-dir", "--save-dir"}},
+					"name":           {ArgsName: []string{"--save-name"}},
+					"headers":        {ArgsName: []string{"--header"}},
+					"deleteSegments": {ArgsName: []string{"--del-after-done"}},
+					"proxy":          {ArgsName: []string{"--custom-proxy"}},
+					"__common__":     {ArgsName: []string{"--no-log", "--auto-select", "--ui-language", "zh-CN", "--live-real-time-merge", "--check-segments-count", "false"}},
 				},
 				ConsoleReg: ConsoleReg{
 					Percent: `([\d.]+)%`,
@@ -106,35 +75,43 @@ func DefaultSchemas() SchemaList {
 					"url":        {ArgsName: []string{}},
 					"localDir":   {ArgsName: []string{"--work-dir"}},
 					"name":       {ArgsName: []string{"--file-pattern"}},
-					"cookie":     {ArgsName: []string{"--cookie"}},
-					"__common__": {ArgsName: []string{"--encoding-priority", "avc,hevc,av1"}},
+					"__common__": {ArgsName: []string{"--use-app-api", "--encoding-priority", "avc,hevc,av1"}},
 				},
 				ConsoleReg: ConsoleReg{
 					Percent: `([\d.]+)%`,
 					Speed:   `([\d.]+\s[GMK]B/s)`,
-					Error:   "",
+					Error:   "ERROR",
 					Start:   "开始下载",
-					IsLive:  "",
+					IsLive:  "检测到直播流",
 				},
 			},
 			{
-				// Direct downloads use the pinned aria2-next release fetched during
-				// dependency provisioning. It retains aria2's CLI and output
-				// compatibility, including the -x/-s/-k short options below.
+				// Direct downloads are handled by aria2c (static build vendored
+				// at extra/aria2/<os>/<arch>/). The -x/-s/-k flags carry over
+				// verbatim from the previous gopeed config — aria2 uses the
+				// same short flags — and the remaining four flags tune aria2's
+				// own console readout so the regex below can pick up progress.
 				Type: "direct",
 				Args: map[string]ArgSpec{
 					"localDir": {ArgsName: []string{"-d"}},                      // download directory
 					"name":     {ArgsName: []string{"-o"}, Postfix: "@@AUTO@@"}, // output filename
-					"headers":  {ArgsName: []string{"--header"}},
 					"url":      {ArgsName: []string{}},
 					"__common__": {ArgsName: []string{
 						"-x", "16", // max-connection-per-server
 						"-s", "16", // split
 						"-k", "1M", // min-split-size
-						"--console-log-level=info",   // keep readout line above the noise
+						"--console-log-level=notice", // keep readout line above the noise
 						"--summary-interval=1",       // emit a progress line every second
 						"--allow-overwrite=true",     // re-runs overwrite the previous file
 						"--auto-file-renaming=false", // never silently rename when -o conflicts
+						// Workaround for SChannel TLS-handshake issues on the
+						// aria2 1.19.0 Windows build (SEC_I_MESSAGE_FRAGMENT /
+						// 0x80090318) against modern CDNs like twimg.com.
+						// NOTE: the handshake failure occurs BEFORE cert
+						// validation, so this flag may not always rescue it —
+						// the proper fix is upgrading aria2 to a build that
+						// links against OpenSSL (e.g. 1.37.0).
+						"--check-certificate=false",
 					}},
 				},
 				ConsoleReg: ConsoleReg{
@@ -147,7 +124,24 @@ func DefaultSchemas() SchemaList {
 					IsLive:  ``, // direct downloads never have a live-stream phase
 				},
 			},
-			ytDLPSchema("youtube"),
+			{
+				Type: "youtube",
+				Args: map[string]ArgSpec{
+					"url":        {ArgsName: []string{}},
+					"localDir":   {ArgsName: []string{"-P"}},
+					"name":       {ArgsName: []string{"-o"}},
+					"headers":    {ArgsName: []string{"--add-header"}},
+					"proxy":      {ArgsName: []string{"--proxy"}},
+					"__common__": {ArgsName: []string{"--no-mtime", "--progress", "--newline", "--no-colors"}},
+				},
+				ConsoleReg: ConsoleReg{
+					Percent: `([\d.]+)%`,
+					Speed:   `([\d.]+\s?[MKG]?i?B/s)`,
+					Error:   `ERROR`,
+					Start:   `\[download\] Destination:`,
+					IsLive:  `\[live\]`,
+				},
+			},
 			{
 				Type: "mediago",
 				Args: map[string]ArgSpec{
@@ -167,7 +161,6 @@ func DefaultSchemas() SchemaList {
 					IsLive:  `is_live:\s*true|\[live\]`,
 				},
 			},
-			ytDLPSchema("xiaohongshu"),
 		},
 	}
 }
@@ -175,9 +168,6 @@ func DefaultSchemas() SchemaList {
 // LoadSchemasFromJSON loads Schema configuration from a JSON file.
 // If the file does not exist, the built-in defaults are returned.
 func LoadSchemasFromJSON(path string) (SchemaList, error) {
-	if strings.TrimSpace(path) == "" {
-		return DefaultSchemas(), nil
-	}
 	logger.Debug("Loading schemas from file", zap.String("path", path))
 
 	raw, err := os.ReadFile(path)

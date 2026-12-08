@@ -1,81 +1,52 @@
-import type { TaskOrigin } from "@mediago/common";
 import { useMemoizedFn } from "ahooks";
-import { X } from "lucide-react";
-import { lazy, Suspense, type MouseEvent, type ReactElement } from "react";
-import { useTranslation } from "react-i18next";
+import type React from "react";
 import {
   Dialog,
-  DialogClose,
   DialogContent,
   DialogDescription,
+  DialogHeader,
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-
-const Terminal = lazy(() => import("@/components/download-terminal"));
+import Terminal from "@/components/download-terminal";
+import { useTranslation } from "react-i18next";
 
 interface Props {
-  trigger: ReactElement;
+  trigger: React.ReactNode;
   title: string;
   id: number;
-  origin?: TaskOrigin;
+  asChild?: boolean;
 }
 
-export function TerminalDialog({
-  trigger,
-  title,
-  id,
-  origin = "local",
-}: Props) {
+export function TerminalDialog({ trigger, title, id, asChild }: Props) {
   const { t } = useTranslation();
+
+  // Radix Dialog portals the DOM to document.body, but React synthetic
+  // events still bubble up through the React tree — that means a
+  // right-click inside this dialog would otherwise propagate to the
+  // underlying DownloadTaskItem's `onContextMenu` and pop its "select /
+  // download / refresh / delete" menu instead of the native "Copy"
+  // menu. Stop React-level bubbling so the item handler is isolated;
+  // don't preventDefault, so Chromium's built-in context menu still
+  // fires for the xterm selection.
   const stopContextPropagation = useMemoizedFn(
-    (event: MouseEvent<HTMLDivElement>) => event.stopPropagation(),
+    (e: React.MouseEvent<HTMLDivElement>) => {
+      e.stopPropagation();
+    },
   );
 
   return (
     <Dialog>
-      <DialogTrigger render={trigger} />
+      <DialogTrigger asChild={asChild}>{trigger}</DialogTrigger>
       <DialogContent
-        showCloseButton={false}
-        className="gap-0 overflow-hidden border-[#252936] bg-[#0b0d12] p-0 text-[#d7dce5] shadow-2xl sm:max-w-[780px]"
+        className="min-w-fit"
         onContextMenu={stopContextPropagation}
       >
-        <div className="flex h-12 items-center gap-2 border-b border-[#252936] bg-[#13161d] px-4">
-          <span className="size-2.5 rounded-full bg-[#ff5f57]" />
-          <span className="size-2.5 rounded-full bg-[#febc2e]" />
-          <span className="size-2.5 rounded-full bg-[#28c840]" />
-          <div className="ml-2 min-w-0 flex-1">
-            <DialogTitle className="truncate font-mono text-xs font-medium text-[#c5cbd6]">
-              {t("downloadLog")} · {title}
-            </DialogTitle>
-            <DialogDescription className="sr-only">{title}</DialogDescription>
-          </div>
-          <DialogClose
-            render={
-              <button
-                type="button"
-                title={t("close")}
-                aria-label={t("close")}
-                className="flex size-7 cursor-pointer items-center justify-center rounded-md text-[#7f8795] transition-colors hover:bg-white/10 hover:text-white"
-              />
-            }
-          >
-            <X className="size-4" />
-          </DialogClose>
-        </div>
-        <Suspense
-          fallback={
-            <div className="flex h-[min(58vh,400px)] w-full items-center justify-center p-3 font-mono text-xs text-[#7f8795]">
-              {t("loading")}
-            </div>
-          }
-        >
-          <Terminal
-            id={id}
-            origin={origin}
-            className="h-[min(58vh,400px)] w-full p-3"
-          />
-        </Suspense>
+        <DialogHeader>
+          <DialogTitle>{t("downloadLog")}</DialogTitle>
+          <DialogDescription>{title}</DialogDescription>
+        </DialogHeader>
+        <Terminal id={id} />
       </DialogContent>
     </Dialog>
   );

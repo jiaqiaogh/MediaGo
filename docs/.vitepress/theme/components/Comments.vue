@@ -1,32 +1,50 @@
 <script setup lang="ts">
-import Giscus from "@giscus/vue";
-import { computed } from "vue";
+import { onMounted, watch, ref, watchEffect } from "vue";
+import { init, WalineInstance } from "@waline/client";
+import "@waline/client/waline.css";
 import { useData, useRoute } from "vitepress";
-import { getGiscusProps } from "./giscus-config";
 
 const route = useRoute();
-const { isDark, lang } = useData();
+const { isDark } = useData();
 
-const giscusProps = computed(() => getGiscusProps(lang.value, isDark.value));
+const commentsRef = ref<WalineInstance | null>(null);
+
+watchEffect(() => {
+  commentsRef.value?.update({
+    dark: isDark.value,
+  });
+});
+
+watch(
+  () => route.path,
+  () => {
+    commentsRef.value?.destroy();
+    initWaline();
+  },
+);
+
+function initWaline() {
+  commentsRef.value = init({
+    el: "#waline",
+    serverURL: "https://comments.ziying.site",
+    dark: isDark.value,
+    lang: "zh-CN",
+    pageview: true,
+    reaction: true,
+  });
+}
+
+onMounted(() => {
+  initWaline();
+});
 </script>
 
 <template>
-  <div class="giscus-comments">
-    <ClientOnly>
-      <Giscus :key="route.path" v-bind="giscusProps" />
-    </ClientOnly>
-  </div>
+  <div id="waline">hello world</div>
 </template>
 
 <style scoped>
-.giscus-comments {
-  margin-top: 32px;
-  border-top: 1px solid var(--vp-c-divider);
-  padding-top: 24px;
-  color-scheme: light;
-}
-
-:global(.dark) .giscus-comments {
-  color-scheme: dark;
+#waline {
+  margin-top: 20px;
 }
 </style>

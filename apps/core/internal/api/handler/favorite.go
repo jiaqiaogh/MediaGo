@@ -28,7 +28,7 @@ func (h *FavoriteHandler) List(c *gin.Context) {
 	favs, err := h.svc.GetFavorites()
 	if err != nil {
 		logger.Error("Failed to get favorites", zap.Error(err))
-		writeInternalError(c)
+		c.JSON(http.StatusInternalServerError, dto.ErrorResponse{Success: false, Code: http.StatusInternalServerError, Message: err.Error()})
 		return
 	}
 
@@ -39,7 +39,7 @@ func (h *FavoriteHandler) List(c *gin.Context) {
 func (h *FavoriteHandler) Create(c *gin.Context) {
 	var req dto.AddFavoriteReq
 	if err := c.ShouldBindJSON(&req); err != nil {
-		writeInvalidRequest(c)
+		c.JSON(http.StatusBadRequest, dto.ErrorResponse{Success: false, Code: http.StatusBadRequest, Message: err.Error()})
 		return
 	}
 
@@ -64,32 +64,11 @@ func (h *FavoriteHandler) Create(c *gin.Context) {
 			return
 		}
 		logger.Error("Failed to add favorite", zap.Error(err))
-		writeInternalError(c)
+		c.JSON(http.StatusInternalServerError, dto.ErrorResponse{Success: false, Code: http.StatusInternalServerError, Message: err.Error()})
 		return
 	}
 
 	c.JSON(http.StatusOK, dto.SuccessResponse{Success: true, Code: http.StatusOK, Message: i18n.T(c, i18n.MsgOK), Data: fav})
-}
-
-// ResolveIcon resolves a favorite icon from the favorite's persisted URL.
-func (h *FavoriteHandler) ResolveIcon(c *gin.Context) {
-	id, ok := parsePositiveID(c)
-	if !ok {
-		return
-	}
-
-	favorite, err := h.svc.ResolveFavoriteIcon(c.Request.Context(), id)
-	if err != nil {
-		if errors.Is(err, service.ErrFavoriteNotFound) {
-			writeFavoriteNotFound(c, id)
-			return
-		}
-		logger.Error("Failed to resolve favorite icon", zap.Int64("id", id), zap.Error(err))
-		writeInternalError(c)
-		return
-	}
-
-	c.JSON(http.StatusOK, dto.SuccessResponse{Success: true, Code: http.StatusOK, Message: i18n.T(c, i18n.MsgOK), Data: favorite})
 }
 
 // Delete removes a favorite.
@@ -102,7 +81,7 @@ func (h *FavoriteHandler) Delete(c *gin.Context) {
 
 	if err := h.svc.RemoveFavorite(id); err != nil {
 		logger.Error("Failed to remove favorite", zap.Error(err))
-		writeInternalError(c)
+		c.JSON(http.StatusInternalServerError, dto.ErrorResponse{Success: false, Code: http.StatusInternalServerError, Message: err.Error()})
 		return
 	}
 
@@ -114,7 +93,7 @@ func (h *FavoriteHandler) Export(c *gin.Context) {
 	json, err := h.svc.ExportFavorites()
 	if err != nil {
 		logger.Error("Failed to export favorites", zap.Error(err))
-		writeInternalError(c)
+		c.JSON(http.StatusInternalServerError, dto.ErrorResponse{Success: false, Code: http.StatusInternalServerError, Message: err.Error()})
 		return
 	}
 
@@ -125,7 +104,7 @@ func (h *FavoriteHandler) Export(c *gin.Context) {
 func (h *FavoriteHandler) Import(c *gin.Context) {
 	var req dto.ImportFavoritesReq
 	if err := c.ShouldBindJSON(&req); err != nil {
-		writeInvalidRequest(c)
+		c.JSON(http.StatusBadRequest, dto.ErrorResponse{Success: false, Code: http.StatusBadRequest, Message: err.Error()})
 		return
 	}
 
@@ -140,7 +119,7 @@ func (h *FavoriteHandler) Import(c *gin.Context) {
 
 	if err := h.svc.ImportFavorites(inputs); err != nil {
 		logger.Error("Failed to import favorites", zap.Error(err))
-		writeInternalError(c)
+		c.JSON(http.StatusInternalServerError, dto.ErrorResponse{Success: false, Code: http.StatusInternalServerError, Message: err.Error()})
 		return
 	}
 

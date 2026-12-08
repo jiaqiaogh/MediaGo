@@ -3,41 +3,34 @@
 layout: home
 
 hero:
-  name: "MediaGo"
-  text: "Cross-platform video downloader"
-  tagline: "Built-in sniffing — point it at a page, pick what you want, save. No packet capture, no plugins, no command-line tools."
+  name: "Online Video Downloader"
+  text: "Simple and Easy, Fast Downloading"
+  tagline: Simple to learn, no need for packet capture, no plugins required
   image:
-    src: /home_en.png
-    alt: MediaGo home screen
+    src: /home.png
+    alt: home
   actions:
     - theme: brand
       text: Quick Start
-      link: /en/guides
+      link: /guides
     - theme: alt
       text: User Guide
-      link: /en/documents
+      link: /documents
 
 features:
-  - title: Quick start
-    details: Install MediaGo and create your first download with the built-in browser.
-    link: /en/guides
-  - title: User guide
-    details: Learn resource detection, download queues, format conversion, and mobile playback.
-    link: /en/documents
-  - title: Browser extension
-    details: Detect resources in Chrome or Edge and send them to MediaGo.
-    link: /en/extension
-  - title: HTTP API
-    details: Create tasks, query progress, and manage downloads from scripts or other apps.
-    link: /en/api
-  - title: Server deployment
-    details: Run MediaGo on a server or NAS and access it from a browser.
-    link: /en/bt-install
-  - title: Reference and support
-    details: Check supported sites, older releases, and available feedback channels.
-    link: /en/list
+  - icon: ⏩
+    title: No Packet Capture Required
+    details: Use the built-in browser of the software to easily sniff video resources on web pages. Select the resource you want to download from the sniffed resource list—simple and fast.
+  - icon: 📱
+    title: Mobile Playback
+    details: Seamlessly switch between PC and mobile devices. After the download is complete, you can watch the video on your phone.
+  - icon: ⚡️
+    title: Batch Download Supported
+    details: Supports downloading multiple videos and live streaming resources at the same time, ensuring that your high-speed bandwidth is fully utilized.
+  - icon: 🎉
+    title: Docker Deployment Supported
+    details: Supports Docker deployment for the web version, making it quick and easy.
+  - icon: 🦞
+    title: OpenClaw Skill
+    details: Download videos using natural language in AI coding assistants (OpenClaw, Claude Code, etc.). Install with one command.
 ---
-
-## Privacy and Code signing policy
-
-[Privacy policy](/en/privacy) · [Code signing policy](/en/code-signing). Windows SignPath signing is pending approval/integration; existing unsigned releases remain unsigned.

@@ -1,9 +1,10 @@
 {
   "extends": "../../tsconfig.node.json",
   "compilerOptions": {
-    "allowImportingTsExtensions": true,
-    "rootDir": "../.."
+    "declaration": true,
+    "declarationDir": "./types",
+    "outDir": "app/output/build/main"
   },
-  "include": ["src", "tsdown.config.ts"],
+  "include": ["src"],
   "references": []
 }

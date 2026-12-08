@@ -1,7 +1,6 @@
 package handler
 
 import (
-	"errors"
 	"net/http"
 	"strconv"
 
@@ -27,14 +26,14 @@ func NewConversionHandler(svc *service.ConversionService) *ConversionHandler {
 func (h *ConversionHandler) List(c *gin.Context) {
 	var req dto.ConversionPaginationReq
 	if err := c.ShouldBindQuery(&req); err != nil {
-		writeInvalidRequest(c)
+		c.JSON(http.StatusBadRequest, dto.ErrorResponse{Success: false, Code: http.StatusBadRequest, Message: err.Error()})
 		return
 	}
 
 	result, err := h.svc.GetConversions(req.Current, req.PageSize)
 	if err != nil {
 		logger.Error("Failed to get conversions", zap.Error(err))
-		writeInternalError(c)
+		c.JSON(http.StatusInternalServerError, dto.ErrorResponse{Success: false, Code: http.StatusInternalServerError, Message: err.Error()})
 		return
 	}
 
@@ -45,7 +44,7 @@ func (h *ConversionHandler) List(c *gin.Context) {
 func (h *ConversionHandler) Create(c *gin.Context) {
 	var req dto.AddConversionReq
 	if err := c.ShouldBindJSON(&req); err != nil {
-		writeInvalidRequest(c)
+		c.JSON(http.StatusBadRequest, dto.ErrorResponse{Success: false, Code: http.StatusBadRequest, Message: err.Error()})
 		return
 	}
 
@@ -56,14 +55,8 @@ func (h *ConversionHandler) Create(c *gin.Context) {
 		Quality:      req.Quality,
 	})
 	if err != nil {
-		if errors.Is(err, service.ErrInvalidConversionFormat) ||
-			errors.Is(err, service.ErrInvalidConversionQuality) ||
-			errors.Is(err, service.ErrInvalidConversionInput) {
-			writeInvalidRequest(c)
-			return
-		}
 		logger.Error("Failed to add conversion", zap.Error(err))
-		writeInternalError(c)
+		c.JSON(http.StatusInternalServerError, dto.ErrorResponse{Success: false, Code: http.StatusInternalServerError, Message: err.Error()})
 		return
 	}
 
@@ -80,7 +73,7 @@ func (h *ConversionHandler) Delete(c *gin.Context) {
 
 	if err := h.svc.DeleteConversion(id); err != nil {
 		logger.Error("Failed to delete conversion", zap.Error(err))
-		writeInternalError(c)
+		c.JSON(http.StatusInternalServerError, dto.ErrorResponse{Success: false, Code: http.StatusInternalServerError, Message: err.Error()})
 		return
 	}
 
@@ -97,7 +90,7 @@ func (h *ConversionHandler) Get(c *gin.Context) {
 
 	conv, err := h.svc.FindByIDOrFail(id)
 	if err != nil {
-		writeConversionNotFound(c, id)
+		c.JSON(http.StatusNotFound, dto.ErrorResponse{Success: false, Code: http.StatusNotFound, Message: err.Error()})
 		return
 	}
 
@@ -114,7 +107,7 @@ func (h *ConversionHandler) Start(c *gin.Context) {
 
 	if err := h.svc.StartConversion(id); err != nil {
 		logger.Error("Failed to start conversion", zap.Int64("id", id), zap.Error(err))
-		writeInternalError(c)
+		c.JSON(http.StatusInternalServerError, dto.ErrorResponse{Success: false, Code: http.StatusInternalServerError, Message: err.Error()})
 		return
 	}
 
@@ -131,7 +124,7 @@ func (h *ConversionHandler) Stop(c *gin.Context) {
 
 	if err := h.svc.StopConversion(id); err != nil {
 		logger.Error("Failed to stop conversion", zap.Int64("id", id), zap.Error(err))
-		writeInternalError(c)
+		c.JSON(http.StatusInternalServerError, dto.ErrorResponse{Success: false, Code: http.StatusInternalServerError, Message: err.Error()})
 		return
 	}
 

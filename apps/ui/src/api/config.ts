@@ -1,5 +1,5 @@
 import { http } from "@/utils";
-import type { AppStore, MCPServerStatus } from "@mediago/common";
+import type { AppStore } from "@mediago/shared-common";
 
 export interface GoEnvPath {
   configDir: string;
@@ -9,26 +9,10 @@ export interface GoEnvPath {
 }
 
 export const getConfigKey = "/api/config";
-export const getConfig = (options?: {
-  suppressAuthRedirect?: boolean;
-  timeoutMs?: number;
-}): Promise<AppStore> =>
-  http.get(getConfigKey, {
-    suppressAuthRedirect: options?.suppressAuthRedirect,
-    timeout: options?.timeoutMs,
-  });
+export const getConfig = (): Promise<AppStore> => http.get(getConfigKey);
 
-export const setConfigValue = <K extends keyof AppStore>(
-  key: K,
-  value: AppStore[K],
-): Promise<void> => http.put(`/api/config/${String(key)}`, { value });
-
-export const setConfigValues = (values: Partial<AppStore>): Promise<void> =>
-  http.post(getConfigKey, values);
+export const setConfigValue = (key: string, value: unknown): Promise<void> =>
+  http.put(`/api/config/${key}`, { value });
 
 export const getEnvPathKey = "/api/env";
 export const getEnvPath = (): Promise<GoEnvPath> => http.get(getEnvPathKey);
-
-export const getMCPStatusKey = "/api/mcp/status";
-export const getMCPStatus = (): Promise<MCPServerStatus> =>
-  http.get(getMCPStatusKey);

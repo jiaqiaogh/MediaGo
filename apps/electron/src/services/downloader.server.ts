@@ -1,161 +1,84 @@
 import { EventEmitter } from "node:events";
-import { randomBytes } from "node:crypto";
 import path from "node:path";
+import { provide } from "@inversifyjs/binding-decorators";
 import {
-  type ApiResponse,
-  type DownloadModuleRequest,
-  type DownloadModuleStatus,
-  type DownloadProgress,
+  type CreateTaskResponse,
+  MediaGoClient,
+  TaskStatus,
+} from "@mediago/core-sdk";
+import { ServiceRunner } from "@mediago/service-runner";
+import {
+  DownloadProgress,
   DownloadStatus,
-  downloadModulePath,
-} from "@mediago/common";
+  type DownloadType,
+} from "@mediago/shared-common";
+import { inject, injectable } from "inversify";
 import {
   resolveCoreBinaries,
   resolveDepsBinaries,
 } from "../utils/binaryResolver";
-import type ElectronLogger from "../vendor/ElectronLogger";
-import {
-  CoreClient,
-  MediaGoBridgeClient,
-  type TaskEventEmitter,
-} from "./core-client";
-import type { DiscoveryExecutorService } from "./discovery-executor.service";
-import { ServiceRunner } from "./service-runner";
+import ElectronLogger from "../vendor/ElectronLogger";
+
+export interface DownloadTaskOptions {
+  deleteSegments: boolean;
+  folder?: string;
+  headers?: string[];
+  id: string;
+  localDir: string;
+  name: string;
+  proxy?: string;
+  type: DownloadType;
+  url: string;
+}
 
 export interface DownloadServiceOptions {
   logDir: string;
   dbPath: string;
 }
 
-interface DownloaderStartOperation {
-  bridgeToken: string;
-  promise: Promise<void>;
-  runner: ServiceRunner;
-  started: boolean;
-}
-
+@injectable()
+@provide()
 export class DownloaderServer extends EventEmitter {
   private serverUrl = "";
-  private bridgeToken = "";
-  private client: CoreClient | null = null;
-  private runner: ServiceRunner | null = null;
-  private events: TaskEventEmitter | null = null;
-  private discoveryStarted = false;
-  private startOperation: DownloaderStartOperation | null = null;
-  private stopping: Promise<void> | null = null;
-  private shutdownFailed = false;
+  private client: MediaGoClient | null = null;
   private pollingTimer: ReturnType<typeof setInterval> | null = null;
-  private pollingInFlight = false;
-  private pollingEpoch = 0;
 
   constructor(
+    @inject(ElectronLogger)
     private readonly logger: ElectronLogger,
-    private readonly discoveryExecutor: DiscoveryExecutorService,
   ) {
     super();
   }
 
-  start(opts: DownloadServiceOptions): Promise<void> {
-    if (this.stopping) {
-      return Promise.reject(new Error("DownloaderServer is stopping"));
-    }
-    if (this.shutdownFailed) {
-      return Promise.reject(
-        new Error("DownloaderServer cannot restart after shutdown failure"),
-      );
-    }
-    if (this.startOperation) return this.startOperation.promise;
-    if (this.runner) return Promise.resolve();
+  async start(opts: DownloadServiceOptions) {
+    const core = resolveCoreBinaries();
+    const deps = resolveDepsBinaries();
 
-    let runner: ServiceRunner;
-    const bridgeToken = randomBytes(32).toString("hex");
-    try {
-      const core = resolveCoreBinaries();
-      const deps = resolveDepsBinaries();
-      runner = new ServiceRunner({
-        executableName: "mediago-core",
-        executableDir: path.dirname(core.coreBin),
-        preferredPort: 39719,
-        host: "127.0.0.1",
-        extraEnv: {
-          MEDIAGO_ELECTRON_BRIDGE_TOKEN: bridgeToken,
-        },
-        extraArgs: [
-          `-log-level=info`,
-          `-log-dir=${opts.logDir}`,
-          `-deps-dir=${deps.depsDir}`,
-          `-db-path=${opts.dbPath}`,
-          `-config-dir=${path.dirname(opts.dbPath)}`,
-        ],
-      });
-    } catch (error) {
-      return Promise.reject(error);
-    }
-
-    runner.on("error", (error) => {
-      this.logger.error("MediaGo Core process error:", error);
-    });
-    runner.on("stderr", (chunk) => {
-      const text = chunk.toString("utf8").trim();
-      if (text) this.logger.warn("[mediago-core stderr]", text);
-    });
-    runner.on("exit", (code, signal) => {
-      if (this.runner === runner && !this.stopping) {
-        this.logger.error(
-          `MediaGo Core exited unexpectedly (code=${code}, signal=${signal})`,
-        );
-        this.stopPolling();
-        this.events?.close();
-        this.events = null;
-        this.client = null;
-        this.runner = null;
-        this.serverUrl = "";
-        this.bridgeToken = "";
-      }
+    const runner = new ServiceRunner({
+      executableName: "mediago-core",
+      executableDir: path.dirname(core.coreBin),
+      preferredPort: 39719,
+      internal: false,
+      extraArgs: [
+        `-log-level=info`,
+        `-log-dir=${opts.logDir}`,
+        `-schema-path=${core.coreConfig}`,
+        `-deps-dir=${deps.depsDir}`,
+        `-db-path=${opts.dbPath}`,
+        `-config-dir=${path.dirname(opts.dbPath)}`,
+      ],
     });
 
-    this.runner = runner;
-    const operation = {
-      bridgeToken,
-      runner,
-      started: false,
-    } as DownloaderStartOperation;
-    operation.promise = this.startRunner(operation);
-    this.startOperation = operation;
-    void operation.promise.then(
-      () => this.clearStartOperation(operation),
-      () => this.clearStartOperation(operation),
-    );
-    return operation.promise;
-  }
-
-  private async startRunner(operation: DownloaderStartOperation) {
-    const { runner } = operation;
-    try {
-      await runner.start();
-    } catch (error) {
-      if (this.runner === runner) this.runner = null;
-      throw error;
-    }
-
-    operation.started = true;
-    if (this.runner !== runner) return;
+    await runner.start();
 
     this.serverUrl = runner.getURL();
-    this.bridgeToken = operation.bridgeToken;
 
     this.logger.info("Downloader server started at:", this.serverUrl);
 
-    this.client = new CoreClient(this.serverUrl);
-    this.discoveryExecutor.start(
-      new MediaGoBridgeClient({
-        baseURL: this.serverUrl,
-        token: operation.bridgeToken,
-      }),
-    );
-    this.discoveryStarted = true;
-    this.events = this.client.streamEvents();
-    const events = this.events;
+    this.client = new MediaGoClient({
+      baseURL: this.serverUrl,
+    });
+    const events = this.client.streamEvents();
 
     events.on("download-start", (payload) => {
       this.emit("download-start", payload.id);
@@ -164,23 +87,17 @@ export class DownloaderServer extends EventEmitter {
 
     events.on("download-success", (payload) => {
       this.emit("download-success", payload.id);
-      void this.stopPollingIfIdle();
+      this.stopPollingIfIdle();
     });
 
     events.on("download-failed", (payload) => {
-      this.emit(
-        "download-failed",
-        payload.id,
-        payload.error,
-        payload.errorCode,
-        payload.dependency,
-      );
-      void this.stopPollingIfIdle();
+      this.emit("download-failed", payload.id, payload.error);
+      this.stopPollingIfIdle();
     });
 
     events.on("download-stop", (payload) => {
       this.emit("download-stop", payload.id);
-      void this.stopPollingIfIdle();
+      this.stopPollingIfIdle();
     });
 
     events.on("config-changed", (payload) => {
@@ -188,143 +105,34 @@ export class DownloaderServer extends EventEmitter {
     });
   }
 
-  private clearStartOperation(operation: DownloaderStartOperation) {
-    if (this.startOperation === operation) this.startOperation = null;
+  async startTask(
+    opts: DownloadTaskOptions,
+  ): Promise<CreateTaskResponse | undefined> {
+    const taskResult = await this.client?.createTask({
+      id: opts.id,
+      type: opts.type as any,
+      url: opts.url,
+      name: opts.name,
+      folder: opts.folder,
+      headers: opts.headers,
+    });
+    return taskResult?.data;
   }
 
-  stop(): Promise<void> {
-    if (this.stopping) return this.stopping;
-
-    this.stopPolling();
-    const events = this.events;
-    this.events = null;
-    this.client = null;
-    const runner = this.runner;
-    this.runner = null;
-    this.serverUrl = "";
-    this.bridgeToken = "";
-    const discoveryStop = this.discoveryStarted
-      ? this.discoveryExecutor.stop()
-      : Promise.resolve();
-    this.discoveryStarted = false;
-
-    let closeFailed = false;
-    let closeError: unknown;
-    try {
-      events?.close();
-    } catch (error) {
-      closeFailed = true;
-      closeError = error;
-    }
-
-    if (!runner) {
-      return discoveryStop
-        .then(() => {
-          if (closeFailed) throw closeError;
-        })
-        .catch((error) => {
-          this.shutdownFailed = true;
-          throw error;
-        });
-    }
-
-    const startOperation =
-      this.startOperation?.runner === runner ? this.startOperation : null;
-    const stopping = this.stopRunner(
-      runner,
-      startOperation,
-      closeFailed,
-      closeError,
-      discoveryStop,
-    );
-    this.stopping = stopping;
-    void stopping.then(
-      () => {
-        if (this.stopping === stopping) this.stopping = null;
-      },
-      () => {
-        this.shutdownFailed = true;
-        if (this.stopping === stopping) this.stopping = null;
-      },
-    );
-    return stopping;
+  async stopTask(id: string) {
+    return this.client?.stopTask(id);
   }
 
-  private async stopRunner(
-    runner: ServiceRunner,
-    startOperation: DownloaderStartOperation | null,
-    closeFailed: boolean,
-    closeError: unknown,
-    discoveryStop: Promise<void>,
-  ) {
-    if (startOperation) {
-      try {
-        await startOperation.promise;
-      } catch {
-        // ServiceRunner.start already cleans up its own failed start.
-      }
-    }
-
-    let runnerStopFailed = false;
-    let runnerStopError: unknown;
-    if (!startOperation || startOperation.started) {
-      try {
-        await runner.stop();
-      } catch (error) {
-        runnerStopFailed = true;
-        runnerStopError = error;
-      }
-    }
-
-    let discoveryStopFailed = false;
-    let discoveryStopError: unknown;
-    try {
-      await discoveryStop;
-    } catch (error) {
-      discoveryStopFailed = true;
-      discoveryStopError = error;
-    }
-
-    if (runnerStopFailed) throw runnerStopError;
-    if (discoveryStopFailed) throw discoveryStopError;
-    if (closeFailed) throw closeError;
+  async getTaskLogs(id: string) {
+    const logResult = await this.client?.getTaskLogs(id);
+    return logResult?.data.log || "";
   }
 
-  getClient(): CoreClient {
+  getClient(): MediaGoClient {
     if (!this.client) {
       throw new Error("DownloaderServer not started");
     }
     return this.client;
-  }
-
-  async requestDownloadModules(
-    request: DownloadModuleRequest,
-  ): Promise<DownloadModuleStatus> {
-    if (!this.serverUrl || !this.bridgeToken)
-      throw new Error("MediaGo Core is unavailable");
-    const modulePath = downloadModulePath(request.action, request.moduleId);
-    const response = await fetch(`${this.serverUrl}/api/bridge${modulePath}`, {
-      method: request.action === "status" ? "GET" : "POST",
-      headers: {
-        Authorization: `Bearer ${this.bridgeToken}`,
-        "Content-Type": "application/json",
-      },
-      body:
-        request.action === "install"
-          ? JSON.stringify({ version: request.version })
-          : undefined,
-      redirect: "error",
-      signal: AbortSignal.timeout(35_000),
-    });
-    if (response.status === 404) throw new Error("MODULES_UNSUPPORTED");
-    const envelope = (await response
-      .json()
-      .catch(() => null)) as ApiResponse<DownloadModuleStatus> | null;
-    if (!response.ok)
-      throw new Error(envelope?.message || `HTTP ${response.status}`);
-    if (!envelope?.success || !Array.isArray(envelope.data?.modules))
-      throw new Error("MODULES_UNSUPPORTED");
-    return envelope.data;
   }
 
   async getURL() {
@@ -332,35 +140,36 @@ export class DownloaderServer extends EventEmitter {
   }
 
   private startPolling() {
-    this.pollingEpoch += 1;
     if (this.pollingTimer) return;
-    this.pollingTimer = setInterval(() => {
-      if (!this.client || this.pollingInFlight) return;
-      this.pollingInFlight = true;
+    this.pollingTimer = setInterval(async () => {
+      if (!this.client) return;
 
-      void this.client
-        .listTasks()
-        .then(({ data }) => {
-          const tasks: DownloadProgress[] = data.tasks
-            .filter((task) => task.status === DownloadStatus.Downloading)
-            .map((task) => ({
-              id: Number(task.id),
-              type: task.type,
-              percent: String(task.percent ?? 0),
-              speed: task.speed || "",
-              isLive: task.isLive || false,
-              startedAt: task.startedAt,
-              status: task.status,
-            }));
+      try {
+        const { data } = await this.client.listTasks();
 
-          if (tasks.length > 0) {
-            this.emit("download-progress", tasks);
-          }
-        })
-        .catch(() => undefined)
-        .finally(() => {
-          this.pollingInFlight = false;
-        });
+        const tasks: DownloadProgress[] = data.tasks
+          .filter(
+            (task) =>
+              task.percent &&
+              task.percent > 0 &&
+              task.percent < 100 &&
+              task.status === TaskStatus.Downloading,
+          )
+          .map((task) => ({
+            id: Number(task.id),
+            type: task.type,
+            percent: String(task.percent || 0),
+            speed: task.speed || "",
+            isLive: task.isLive || false,
+            status: task.status as unknown as DownloadStatus,
+          }));
+
+        if (tasks.length > 0) {
+          this.emit("download-progress", tasks);
+        }
+      } catch {
+        // ignore
+      }
     }, 1000);
   }
 
@@ -373,12 +182,10 @@ export class DownloaderServer extends EventEmitter {
 
   private async stopPollingIfIdle() {
     if (!this.client) return;
-    const epoch = this.pollingEpoch;
     try {
       const { data } = await this.client.listTasks();
-      if (epoch !== this.pollingEpoch) return;
       const hasActive = data.tasks.some(
-        (task) => task.status === DownloadStatus.Downloading,
+        (task) => task.status === TaskStatus.Downloading,
       );
       if (!hasActive) {
         this.stopPolling();

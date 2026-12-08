@@ -1,16 +1,23 @@
+import { provide } from "@inversifyjs/binding-decorators";
 import isDev from "electron-is-dev";
+import { inject, injectable } from "inversify";
+import _ from "lodash";
 import Window from "../core/window";
-import type GoConfigCache from "../services/go-config-cache";
+import GoConfigCache from "../services/go-config-cache";
 import { defaultScheme, preloadUrl } from "../utils";
-import type ElectronStore from "../vendor/ElectronStore";
+import ElectronStore from "../vendor/ElectronStore";
 
+@injectable()
+@provide()
 export default class BrowserWindow extends Window {
   url = isDev
-    ? "http://localhost:8500/browser"
+    ? "http://localhost:8555/browser"
     : `${defaultScheme}://index.html/browser`;
 
   constructor(
+    @inject(ElectronStore)
     private readonly store: ElectronStore,
+    @inject(GoConfigCache)
     private readonly configCache: GoConfigCache,
   ) {
     super({
@@ -32,43 +39,45 @@ export default class BrowserWindow extends Window {
   handleNewWindowsVal = (newValue: unknown) => {
     if (!this.window) return;
 
-    if (newValue === false && !this.window.isDestroyed()) {
-      const win = this.window;
-      this.window = null;
-      win.close();
+    // Send notifications to all Windows
+    if (newValue === false) {
+      if (this.window && !this.window.isDestroyed()) {
+        this.window.close();
+      }
     }
   };
 
   handleResize = () => {
     if (!this.window) return;
 
-    const { width, height } = this.window.getBounds();
-    this.store.set("browserBounds", { width, height });
+    const bounds = this.window.getBounds();
+    this.store.set("browserBounds", _.omit(bounds, ["x", "y"]));
   };
 
   showWindow = () => {
-    if (!this.window || this.window.isDestroyed()) {
+    if (!this.window) {
       this.window = this.create();
       this.window.on("resized", this.handleResize);
-      const browserBounds = this.store.get("browserBounds");
-      if (browserBounds) {
-        this.window.setBounds(browserBounds);
-      }
-      return;
     }
 
-    if (this.window.isMinimized()) this.window.restore();
-    if (!this.window.isVisible()) this.window.show();
-    this.window.focus();
+    this.window.show();
+    if (isDev) this.window.webContents.openDevTools();
+
+    const browserBounds = this.store.get("browserBounds");
+    if (browserBounds) {
+      this.window.setBounds(browserBounds);
+    }
   };
 
   hideWindow = () => {
     if (!this.window) return;
 
-    const win = this.window;
-    this.window = null;
-    if (!win.isDestroyed()) {
-      win.close();
-    }
+    this.window.close();
   };
+
+  send(channel: string, ...args: unknown[]) {
+    if (!this.window) return;
+
+    this.window.webContents.send(channel, ...args);
+  }
 }

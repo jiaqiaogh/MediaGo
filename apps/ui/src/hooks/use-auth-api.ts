@@ -12,11 +12,8 @@ export function useAuthApi() {
     getAuthStatus,
   );
 
-  const setupAuth = async (
-    password: string,
-    setupToken?: string,
-  ): Promise<string> => {
-    const apiKey = await setupApi(password, setupToken);
+  const setupAuth = async (password: string): Promise<string> => {
+    const apiKey = await setupApi(password);
     mutate();
     return apiKey;
   };
@@ -27,7 +24,6 @@ export function useAuthApi() {
 
   return {
     isSetuped: data?.setuped ?? false,
-    setupTokenRequired: data?.setupTokenRequired ?? false,
     isLoading,
     error,
     setupAuth,

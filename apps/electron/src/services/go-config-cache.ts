@@ -1,7 +1,11 @@
-import type { AppStore } from "@mediago/common";
+import { provide } from "@inversifyjs/binding-decorators";
+import type { AppStore } from "@mediago/shared-common";
+import { injectable } from "inversify";
 
 type Listener = (newVal: unknown, oldVal: unknown) => void;
 
+@injectable()
+@provide()
 export default class GoConfigCache {
   private config = {} as AppStore;
   private listeners = new Map<string, Set<Listener>>();

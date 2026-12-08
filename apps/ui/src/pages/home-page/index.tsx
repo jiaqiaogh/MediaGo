@@ -1,52 +1,84 @@
-import { DownloadFilter } from "@mediago/common";
+import { QrcodeOutlined } from "@ant-design/icons";
+import { DownloadFilter } from "@mediago/shared-common";
 import { useMemoizedFn } from "ahooks";
-import { FolderOpen, QrCodeIcon } from "lucide-react";
-import { QRCodeSVG } from "qrcode.react";
-import type { FC } from "react";
+import { App, Input, Pagination, Popover, QRCode } from "antd";
+import { type FC, useId, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
+import { FolderIcon } from "@/assets/svg";
+import DownloadForm, {
+  type DownloadFormItem,
+  type DownloadFormRef,
+} from "@/components/download-form";
 import { HomeDownloadButton } from "@/components/home-download-button";
 import PageContainer from "@/components/page-container";
 import { Button } from "@/components/ui/button";
-import {
-  HoverCard,
-  HoverCardContent,
-  HoverCardTrigger,
-} from "@/components/ui/hover-card";
-import { PaginationControl } from "@/components/ui/pagination";
 import { CLICK_DOWNLOAD } from "@/const";
-import { useEnvPath } from "@/hooks/use-config";
 import { usePlatform } from "@/hooks/use-platform";
+import { setConfigValue } from "@/api/config";
+import { useEnvPath } from "@/hooks/use-config";
 import { useTasks } from "@/hooks/use-tasks";
-import { appStoreSelector, useAppStore } from "@/store/app";
-import { useDownloadDialogStore } from "@/store/download-dialog";
+import { appStoreSelector, setAppStoreSelector, useAppStore } from "@/store/app";
+import { downloadFormSelector, useConfigStore } from "@/store/config";
 import { isWeb, tdApp } from "@/utils";
 import { DownloadList } from "./components/download-list";
+import { useUrlInvoke } from "@/hooks/use-url-invoke";
 
 interface Props {
   filter?: DownloadFilter;
 }
 
 const HomePage: FC<Props> = ({ filter = DownloadFilter.list }) => {
-  const { shell } = usePlatform();
+  const { shell, dialog } = usePlatform();
+  const { message } = App.useApp();
+  const { setAppStore } = useAppStore(useShallow(setAppStoreSelector));
   const appStore = useAppStore(useShallow(appStoreSelector));
   const { t } = useTranslation();
-  const openNew = useDownloadDialogStore((state) => state.openNew);
-  const {
-    data,
-    error,
-    isLoading,
-    pagination,
-    total,
-    mutate,
-    setPage,
-    setPageSize,
-  } = useTasks(filter);
+  const newFormRef = useRef<DownloadFormRef>(null);
+  const homeId = useId();
+  const { lastIsBatch, lastDownloadTypes } = useConfigStore(
+    useShallow(downloadFormSelector),
+  );
+
+  const { pagination, total, mutate, setPage, setPageSize } = useTasks(filter);
   const { envPath } = useEnvPath();
+
+  useUrlInvoke({
+    onOpenForm: (item: DownloadFormItem) => {
+      newFormRef.current?.openModal(item);
+    },
+    refresh: () => {
+      mutate();
+    },
+  });
+
+  const handleChangePage = useMemoizedFn((page: number, pageSize: number) => {
+    setPage(page);
+    setPageSize(pageSize);
+  });
 
   const handleOpenForm = useMemoizedFn(() => {
     tdApp.onEvent(CLICK_DOWNLOAD);
-    openNew();
+    const item: DownloadFormItem = {
+      batch: lastIsBatch,
+      type: lastDownloadTypes,
+    };
+    newFormRef.current?.openModal(item);
+  });
+
+  const handleFolderDrop = useMemoizedFn(async (file: File) => {
+    try {
+      const local = await dialog.directoryPath(file);
+      if (!local) { message.warning("请拖入文件夹"); return; }
+      await setConfigValue("local", local);
+      setAppStore({ local });
+    } catch (error) {
+      message.error((error as Error).message);
+    }
+  });
+
+  const handleConfirm = useMemoizedFn(async () => {
+    mutate();
   });
 
   return (
@@ -57,60 +89,59 @@ const HomePage: FC<Props> = ({ filter = DownloadFilter.list }) => {
           : t("downloadComplete")
       }
       rightExtra={
-        <div className="flex flex-row gap-2">
-          {!isWeb ? (
-            <Button
-              variant="outline"
-              onClick={() => shell.open(appStore.local)}
-            >
-              <FolderOpen />
+        <div className="flex flex-row items-center gap-2">
+          {filter === DownloadFilter.list && !isWeb && (
+            <div className="w-[min(38vw,480px)]" onDragOver={e => { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; }} onDrop={e => { e.preventDefault(); e.stopPropagation(); const files = e.dataTransfer.files; if (files.length === 1) void handleFolderDrop(files[0]); else message.warning("请拖入一个文件夹"); }}>
+              <Input readOnly value={appStore.local} title={appStore.local} placeholder="拖入文件夹切换下载目录" className="bg-[#f5f5f5]" />
+            </div>
+          )}
+          {!isWeb && (
+            <Button onClick={() => shell.open(appStore.local)}>
+              <FolderIcon />
               {t("openFolder")}
             </Button>
-          ) : null}
+          )}
           {filter === DownloadFilter.done &&
-          !isWeb &&
-          appStore.enableMobilePlayer ? (
-            <HoverCard>
-              <HoverCardTrigger
-                delay={100}
-                closeDelay={100}
-                render={<Button variant="outline" />}
+            !isWeb &&
+            appStore.enableMobilePlayer && (
+              <Popover
+                content={
+                  <div>
+                    <QRCode value={envPath?.playerUrl || ""} />
+                    <div className="text-xs">{t("scanToWatch")}</div>
+                  </div>
+                }
+                placement="bottomRight"
               >
-                <QrCodeIcon />
-                {t("playOnMobile")}
-              </HoverCardTrigger>
-              <HoverCardContent align="end" className="w-auto">
-                <div className="bg-white p-3">
-                  <QRCodeSVG value={envPath?.playerUrl || ""} size={136} />
-                </div>
-                <div className="mt-2 text-xs">{t("scanToWatch")}</div>
-              </HoverCardContent>
-            </HoverCard>
-          ) : null}
-          {filter === DownloadFilter.list ? (
+                <Button>
+                  <QrcodeOutlined />
+                  {t("playOnMobile")}
+                </Button>
+              </Popover>
+            )}
+          {filter === DownloadFilter.list && (
             <HomeDownloadButton onClick={handleOpenForm} />
-          ) : null}
+          )}
         </div>
       }
-      className="flex h-full min-h-0 flex-1 flex-col gap-3 overflow-hidden p-3 max-[719px]:p-2"
+      className="bg-white p-3 dark:bg-[#1F2024] flex flex-col flex-1 h-full rounded-lg gap-3"
     >
-      <DownloadList
-        key={filter + ":" + pagination.page + ":" + pagination.pageSize}
-        filter={filter}
-        data={data}
-        error={error}
-        isLoading={isLoading}
-        mutate={mutate}
+      <DownloadList filter={filter} />
+
+      <Pagination
+        className="flex justify-end"
+        current={pagination.page}
+        pageSize={pagination.pageSize}
+        onChange={handleChangePage}
+        showSizeChanger={false}
+        total={total}
       />
 
-      <PaginationControl
-        className="flex justify-end max-[719px]:pr-16"
-        page={pagination.page}
-        pageSize={pagination.pageSize}
-        onPageChange={setPage}
-        onPageSizeChange={setPageSize}
-        total={total}
-        isLoading={isLoading}
+      <DownloadForm
+        id={homeId}
+        ref={newFormRef}
+        destroyOnClose
+        onConfirm={handleConfirm}
       />
     </PageContainer>
   );

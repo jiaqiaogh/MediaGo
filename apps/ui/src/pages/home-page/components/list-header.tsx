@@ -1,25 +1,20 @@
-import { DownloadFilter } from "@mediago/common";
 import { useMemoizedFn } from "ahooks";
+import { App, Button, Dropdown, type MenuProps } from "antd";
+import { useMemo } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import { toast } from "@/components/ui/toast";
-import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { usePlatform } from "@/hooks/use-platform";
 import { isWeb } from "@/utils";
+import { DownloadFilter } from "@mediago/shared-common";
 
 interface Props {
   onSelectAll: (checked: boolean) => void;
   checked: boolean | "indeterminate";
-  selected: string[];
-  onDeleteItems: (ids: string[]) => void;
-  onDownloadItems: (ids: string[]) => void;
+  selected: number[];
+  onDeleteItems: (id: number[]) => void;
+  onDownloadItems: (id: number[]) => void;
   onCancelItems: () => void;
+  onPauseItems: (ids: number[]) => void;
   filter: DownloadFilter;
 }
 
@@ -30,44 +25,52 @@ export function ListHeader({
   onDeleteItems,
   onDownloadItems,
   onCancelItems,
+  onPauseItems,
   filter,
 }: Props) {
+  const { message } = App.useApp();
   const { t } = useTranslation();
-  const disabled = selected.length === 0;
+  const disabled = useMemo(() => selected.length === 0, [selected.length]);
   const { dialog } = usePlatform();
+  const items: MenuProps["items"] = useMemo(() => {
+    return [
+      {
+        key: "exportDownloadList",
+        label: t("exportDownloadList"),
+      },
+    ];
+  }, [t]);
 
-  const handleExportDownloadList = useMemoizedFn(async () => {
-    try {
-      const { exportDownloadList } = await import("@/api/download-task");
-      const content = await exportDownloadList();
-      await dialog.save({
-        content:
-          typeof content === "string" ? content : JSON.stringify(content),
-        defaultPath: "downloads.txt",
-        filters: [{ name: "Text", extensions: ["txt"] }],
-      });
-    } catch {
-      toast.add({ title: t("exportDownloadListFailed"), type: "error" });
+  const onMenuClick: MenuProps["onClick"] = useMemoizedFn(async (e) => {
+    const { key } = e;
+    if (key === "exportDownloadList") {
+      try {
+        const { exportDownloadList } = await import("@/api/download-task");
+        const content = await exportDownloadList();
+        await dialog.save({
+          content:
+            typeof content === "string" ? content : JSON.stringify(content),
+          defaultPath: "downloads.txt",
+          filters: [{ name: "Text", extensions: ["txt"] }],
+        });
+      } catch {
+        message.error(t("exportDownloadListFailed"));
+      }
     }
   });
 
   return (
-    <div className="flex flex-row items-center justify-between border-b px-3 py-2">
+    <div className="flex flex-row items-center justify-between pb-2 pl-3">
       <div className="flex flex-row items-center gap-3">
-        <Checkbox
-          checked={checked === true}
-          indeterminate={checked === "indeterminate"}
-          onCheckedChange={onSelectAll}
-          aria-label={t("selectAll")}
-        />
+        <Checkbox checked={checked} onCheckedChange={onSelectAll} />
         <span
-          className="cursor-pointer text-sm text-foreground"
+          className="cursor-pointer text-sm text-[#343434] dark:text-white"
           onClick={() => onSelectAll(true)}
         >
           {t("selectAll")}
         </span>
         {!!selected.length && (
-          <span className="text-xs text-muted-foreground">
+          <span className="text-xs text-[#A4A4A4]">
             <Trans
               i18nKey="selectedItems"
               values={{ count: selected.length }}
@@ -75,37 +78,34 @@ export function ListHeader({
           </span>
         )}
       </div>
-      <div className="flex flex-row items-center gap-2">
+      <div className="flex flex-row items-center gap-3">
         <Button
-          variant="outline"
           disabled={disabled}
-          onClick={() => onDeleteItems(selected)}
+          onClick={async () => onDeleteItems(selected)}
         >
           {t("delete")}
         </Button>
-        <Button
-          variant="outline"
-          disabled={disabled}
-          onClick={() => onCancelItems()}
-        >
+        <Button disabled={disabled} onClick={() => onCancelItems()}>
           {t("cancel")}
         </Button>
+        {filter === DownloadFilter.list && <Button disabled={disabled} onClick={() => onPauseItems(selected)}>{t("pause")}</Button>}
         {filter === DownloadFilter.list && (
-          <Button disabled={disabled} onClick={() => onDownloadItems(selected)}>
+          <Button
+            disabled={disabled}
+            type="primary"
+            onClick={() => onDownloadItems(selected)}
+          >
             {t("download")}
           </Button>
         )}
         {!isWeb && (
-          <DropdownMenu>
-            <DropdownMenuTrigger render={<Button />}>
-              {t("more")}
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onClick={handleExportDownloadList}>
-                {t("exportDownloadList")}
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <Dropdown
+            menu={{ items, onClick: onMenuClick }}
+            placement="bottomRight"
+            trigger={["click"]}
+          >
+            <Button type="primary">{t("more")}</Button>
+          </Dropdown>
         )}
       </div>
     </div>

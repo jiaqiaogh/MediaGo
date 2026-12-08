@@ -1,40 +1,27 @@
 class TDEvent {
-  private enabled = false;
-  private script: HTMLScriptElement | undefined;
-  private readonly appId = import.meta.env.APP_TD_APPID;
-  private readonly version = import.meta.env.APP_VERSION;
+  appId?: string | boolean;
+  vn?: string;
+  vc?: string;
 
-  get loaded() {
-    return this.script !== undefined;
+  constructor() {
+    this.appId = import.meta.env.APP_TD_APPID;
+    this.vn = import.meta.env.APP_VERSION;
+    this.vc = import.meta.env.APP_VERSION;
   }
 
-  init(consented = false) {
-    if (consented !== true) return;
-    this.enabled = true;
-    const appId = typeof this.appId === "string" ? this.appId.trim() : "";
-    if (!appId || this.script) return;
+  init() {
     const script = document.createElement("script");
-    script.src = `https://jic.talkingdata.com/app/h5/v1?appid=${encodeURIComponent(appId)}&vn=${encodeURIComponent(this.version ?? "")}&vc=${encodeURIComponent(this.version ?? "")}`;
+    script.src = `https://jic.talkingdata.com/app/h5/v1?appid=${this.appId}&vn=${this.vn}&vc=${this.vc}`;
     script.async = true;
-    script.referrerPolicy = "no-referrer";
-    this.script = script;
-    document.head.appendChild(script);
+    const headElement = document.getElementsByTagName("head")[0];
+    headElement.appendChild(script);
   }
 
-  disable() {
-    this.enabled = false;
-    this.script?.remove();
-    window.TDAPP = undefined;
-  }
-
-  onEvent(eventId: string, _mapKv: Record<string, string> = {}) {
-    if (!this.enabled || !this.script) return;
+  onEvent(eventId: string, mapKv: Record<string, string> = {}) {
     try {
-      // Count feature usage without application-provided machine/task IDs,
-      // routes, download URLs, filenames or other arbitrary event parameters.
-      window.TDAPP?.onEvent(eventId, "", {});
+      window.TDAPP?.onEvent(eventId, "", mapKv);
     } catch {
-      // Statistics must never interrupt downloads.
+      // empty
     }
   }
 }

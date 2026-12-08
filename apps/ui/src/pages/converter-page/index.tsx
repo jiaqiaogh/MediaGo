@@ -1,200 +1,123 @@
-import type { Conversion } from "@mediago/common";
-import { useMemoizedFn } from "ahooks";
-import { type DragEvent, useState } from "react";
-import { Plus } from "lucide-react";
-import { useTranslation } from "react-i18next";
-import { toast } from "@/components/ui/toast";
 import {
-  addConversion as addConversionApi,
-  deleteConversion as deleteConversionApi,
-  startConversion as startConversionApi,
-  stopConversion as stopConversionApi,
-} from "@/api/conversion";
+  DeleteOutlined,
+  FolderOpenOutlined,
+  CaretRightOutlined,
+  PauseOutlined,
+} from "@ant-design/icons";
+import { type Conversion } from "@mediago/shared-common";
+import { useMemoizedFn } from "ahooks";
+import {
+  App,
+  Badge,
+  Empty,
+  Form,
+  Input,
+  Modal,
+  Pagination,
+  Progress,
+  Select,
+  Space,
+  Button as AntButton,
+} from "antd";
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { IconButton } from "@/components/icon-button";
 import PageContainer from "@/components/page-container";
 import { Button } from "@/components/ui/button";
 import { ADD_CONVERT_TASK, DELETE_CONVERT, START_CONVERT } from "@/const";
+import { tdApp } from "@/utils";
 import { useConversions } from "@/hooks/use-conversions";
 import { usePlatform } from "@/hooks/use-platform";
-import { tdApp } from "@/utils";
-import {
-  appendStagedMediaFiles,
-  MEDIA_DIALOG_FILTERS,
-  OUTPUT_FORMATS,
-  type ConversionOutputType,
-  type StagedMediaFile,
-} from "./converter-page-logic";
-import { ConversionSettingsDialog } from "./conversion-settings-dialog";
-import { ConversionTaskList } from "./conversion-task-list";
+import Loading from "@/components/loading";
+
+const FORMAT_OPTIONS = [
+  // {
+  //   label: "Video",
+  //   options: [
+  //     { label: "MP4", value: "mp4" },
+  //     { label: "MKV", value: "mkv" },
+  //     { label: "WebM", value: "webm" },
+  //   ],
+  // },
+  {
+    label: "Audio",
+    options: [
+      { label: "MP3", value: "mp3" },
+      // { label: "AAC", value: "aac" },
+      // { label: "FLAC", value: "flac" },
+      // { label: "WAV", value: "wav" },
+    ],
+  },
+];
+
+const QUALITY_OPTIONS = [
+  { label: "High", value: "high" },
+  { label: "Medium", value: "medium" },
+  { label: "Low", value: "low" },
+];
+
+const STATUS_COLORS: Record<string, string> = {
+  pending: "default",
+  converting: "processing",
+  done: "success",
+  failed: "error",
+};
 
 const Converter = () => {
   const { t } = useTranslation();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
-  const [stagedFiles, setStagedFiles] = useState<StagedMediaFile[]>([]);
-  const [outputType, setOutputType] = useState<ConversionOutputType>("video");
-  const [outputFormat, setOutputFormat] = useState("mp4");
-  const [quality, setQuality] = useState("medium");
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [isDragging, setIsDragging] = useState(false);
-  const [isSubmitting, setIsSubmitting] = useState(false);
   const {
     data,
-    error,
     isLoading,
     mutate,
+    addConversion,
     deleteConversion,
     startConversion,
     stopConversion,
   } = useConversions({ current: page, pageSize });
-  const { app, dialog, shell } = usePlatform();
+  const { dialog, shell } = usePlatform();
+  const { message } = App.useApp();
+  const [outputFormat, setOutputFormat] = useState("mp3");
+  const [quality, setQuality] = useState("medium");
+  const [filePath, setFilePath] = useState("");
+  const [addModalOpen, setAddModalOpen] = useState(false);
 
-  const addPathsToWorkbench = useMemoizedFn((paths: string[]) => {
-    const result = appendStagedMediaFiles(stagedFiles, paths);
-    setStagedFiles(result.files);
-
-    if (result.rejected > 0) {
-      toast.add({
-        title: t("unsupportedMediaFiles", { count: result.rejected }),
-        type: "warning",
-      });
-    }
-    if (result.duplicates > 0) {
-      toast.add({
-        title: t("duplicateMediaFilesSkipped", { count: result.duplicates }),
-        type: "info",
-      });
-    }
-  });
-
-  const handleBrowseFiles = useMemoizedFn(async () => {
+  const handleBrowseFile = useMemoizedFn(async () => {
     try {
-      const paths = await dialog.open({
-        type: "file",
-        multiple: true,
-        filters: MEDIA_DIALOG_FILTERS,
-      });
-      if (paths?.length) addPathsToWorkbench(paths);
-    } catch (exception: unknown) {
-      toast.add({ title: (exception as Error).message, type: "error" });
+      const paths = await dialog.open({ type: "file" });
+      const file = paths?.[0];
+      if (file) setFilePath(file);
+    } catch (e: unknown) {
+      message.error((e as Error).message);
     }
   });
 
-  const handleDrop = useMemoizedFn(
-    async (event: DragEvent<HTMLButtonElement>) => {
-      event.preventDefault();
-      setIsDragging(false);
-
-      const files = Array.from(event.dataTransfer.files);
-      if (files.length === 0) return;
-
-      try {
-        const paths = (
-          await Promise.all(files.map((file) => app.getPathForFile(file)))
-        ).filter(Boolean);
-
-        if (paths.length === 0) {
-          toast.add({ title: t("fileDropUnavailable"), type: "warning" });
-          return;
-        }
-        addPathsToWorkbench(paths);
-      } catch (exception: unknown) {
-        toast.add({ title: (exception as Error).message, type: "error" });
-      }
-    },
-  );
-
-  const handleDragOver = useMemoizedFn(
-    (event: DragEvent<HTMLButtonElement>) => {
-      event.preventDefault();
-      event.dataTransfer.dropEffect = "copy";
-      setIsDragging(true);
-    },
-  );
-
-  const handleDragLeave = useMemoizedFn(
-    (event: DragEvent<HTMLButtonElement>) => {
-      if (event.currentTarget.contains(event.relatedTarget as Node | null)) {
-        return;
-      }
-      setIsDragging(false);
-    },
-  );
-
-  const handleOutputTypeChange = useMemoizedFn((type: ConversionOutputType) => {
-    setOutputType(type);
-    setOutputFormat(OUTPUT_FORMATS[type][0]);
+  const handleOpenModal = useMemoizedFn(() => {
+    setFilePath("");
+    setAddModalOpen(true);
   });
 
-  const handleSubmitBatch = useMemoizedFn(async (startImmediately: boolean) => {
-    if (stagedFiles.length === 0 || isSubmitting) return;
-
-    const files = [...stagedFiles];
-    setIsSubmitting(true);
+  const doAddConversion = useMemoizedFn(async (startImmediately: boolean) => {
+    if (!filePath) {
+      message.warning(t("pleaseSelectFile"));
+      return;
+    }
     try {
-      const results = await Promise.allSettled(
-        files.map(async (file) => {
-          const conversion = await addConversionApi({
-            name: file.name,
-            path: file.path,
-            outputFormat,
-            quality,
-          });
-
-          let startFailed = false;
-          if (startImmediately && conversion.id) {
-            try {
-              await startConversionApi(conversion.id);
-            } catch {
-              startFailed = true;
-            }
-          }
-
-          return { file, startFailed };
-        }),
-      );
-
-      const failedFiles = results.flatMap((result, index) =>
-        result.status === "rejected" ? [files[index]] : [],
-      );
-      const createdCount = results.length - failedFiles.length;
-      const startFailedCount = results.filter(
-        (result) => result.status === "fulfilled" && result.value.startFailed,
-      ).length;
-
-      setStagedFiles(failedFiles);
-      if (createdCount > 0) {
-        tdApp.onEvent(ADD_CONVERT_TASK);
-        if (startImmediately) tdApp.onEvent(START_CONVERT);
-        toast.add({
-          title: t(
-            startImmediately
-              ? "conversionBatchStarted"
-              : "conversionBatchQueued",
-            { count: createdCount },
-          ),
-          type: "success",
-        });
-        setIsSettingsOpen(false);
+      const name = filePath.split(/[/\\]/).pop() || filePath;
+      const conv = await addConversion({
+        name,
+        path: filePath,
+        outputFormat,
+        quality,
+      });
+      tdApp.onEvent(ADD_CONVERT_TASK);
+      if (startImmediately && (conv as Record<string, unknown>)?.id) {
+        await startConversion((conv as Record<string, unknown>).id);
       }
-      if (failedFiles.length > 0) {
-        toast.add({
-          title: t("conversionBatchCreateFailed", {
-            count: failedFiles.length,
-          }),
-          type: "error",
-        });
-      }
-      if (startFailedCount > 0) {
-        toast.add({
-          title: t("conversionBatchStartFailed", { count: startFailedCount }),
-          type: "warning",
-        });
-      }
-
-      setPage(1);
-      await mutate();
-    } finally {
-      setIsSubmitting(false);
+      setAddModalOpen(false);
+    } catch (e: unknown) {
+      message.error((e as Error).message);
     }
   });
 
@@ -202,142 +125,223 @@ const Converter = () => {
     tdApp.onEvent(START_CONVERT);
     try {
       await startConversion(id);
-    } catch (exception: unknown) {
-      toast.add({ title: (exception as Error).message, type: "error" });
+    } catch (e: unknown) {
+      message.error((e as Error).message);
     }
   });
 
   const handleStop = useMemoizedFn(async (id: number) => {
     try {
       await stopConversion(id);
-    } catch (exception: unknown) {
-      toast.add({ title: (exception as Error).message, type: "error" });
+    } catch (e: unknown) {
+      message.error((e as Error).message);
     }
   });
 
   const handleDelete = useMemoizedFn(async (id: number) => {
     tdApp.onEvent(DELETE_CONVERT);
-    try {
-      await deleteConversion(id);
-    } catch (exception: unknown) {
-      toast.add({ title: (exception as Error).message, type: "error" });
-    }
+    await deleteConversion(id);
   });
 
   const handleOpenFolder = useMemoizedFn(async (targetPath: string) => {
     try {
-      const separatorIndex = Math.max(
-        targetPath.lastIndexOf("/"),
-        targetPath.lastIndexOf("\\"),
-      );
-      const directory =
-        separatorIndex > 0 ? targetPath.slice(0, separatorIndex) : targetPath;
-      await shell.open(directory);
-    } catch (exception: unknown) {
-      toast.add({ title: (exception as Error).message, type: "error" });
+      const dir =
+        targetPath.substring(0, targetPath.lastIndexOf("/")) ||
+        targetPath.substring(0, targetPath.lastIndexOf("\\"));
+      await shell.open(dir || targetPath);
+    } catch {
+      // ignore
     }
   });
 
-  const runVisibleTasks = useMemoizedFn(
-    async (
-      predicate: (item: Conversion) => boolean,
-      action: (id: number) => Promise<void>,
-    ) => {
-      const tasks = data?.list?.filter(predicate) ?? [];
-      if (tasks.length === 0) return;
-      await Promise.allSettled(tasks.map((item) => action(item.id)));
-      await mutate();
-    },
-  );
-
   const handleConvertAll = useMemoizedFn(async () => {
-    tdApp.onEvent(START_CONVERT);
-    await runVisibleTasks(
-      (item) => item.status === "pending" || item.status === "failed",
-      startConversionApi,
+    if (!data?.list) return;
+    const pending = data.list.filter(
+      (item: Conversion) =>
+        item.status === "pending" || item.status === "failed",
     );
+    await Promise.allSettled(pending.map((item) => startConversion(item.id)));
+    mutate();
   });
 
-  const handleStopAll = useMemoizedFn(async () => {
-    await runVisibleTasks(
-      (item) => item.status === "converting",
-      stopConversionApi,
-    );
+  const renderActions = useMemoizedFn((item: Conversion) => {
+    switch (item.status) {
+      case "converting":
+        return (
+          <div title={t("stop")} onClick={() => handleStop(item.id)}>
+            <IconButton icon={<PauseOutlined />} />
+          </div>
+        );
+      case "done":
+        return (
+          <>
+            {item.outputPath && (
+              <div
+                title={t("openFolder")}
+                onClick={() => handleOpenFolder(item.outputPath)}
+              >
+                <IconButton icon={<FolderOpenOutlined />} />
+              </div>
+            )}
+            <div title={t("delete")} onClick={() => handleDelete(item.id)}>
+              <IconButton icon={<DeleteOutlined />} />
+            </div>
+          </>
+        );
+      default:
+        return (
+          <>
+            <div title={t("start")} onClick={() => handleStart(item.id)}>
+              <IconButton icon={<CaretRightOutlined />} />
+            </div>
+            <div title={t("delete")} onClick={() => handleDelete(item.id)}>
+              <IconButton icon={<DeleteOutlined />} />
+            </div>
+          </>
+        );
+    }
   });
 
-  const handleClearCompleted = useMemoizedFn(async () => {
-    tdApp.onEvent(DELETE_CONVERT);
-    await runVisibleTasks(
-      (item) => item.status === "done",
-      deleteConversionApi,
-    );
-  });
+  const hasPending =
+    data?.list?.some(
+      (item: Conversion) =>
+        item.status === "pending" || item.status === "failed",
+    ) ?? false;
 
   return (
     <PageContainer
       title={t("converter")}
-      titleExtra={
-        <span className="hidden text-xs text-muted-foreground min-[860px]:inline">
-          {t("converterSubtitle")}
-        </span>
-      }
       rightExtra={
-        <Button type="button" size="sm" onClick={() => setIsSettingsOpen(true)}>
-          <Plus className="size-4" />
-          {t("createConversionTask")}
-        </Button>
+        <Space>
+          {hasPending && (
+            <Button variant="outline" onClick={handleConvertAll}>
+              {t("convertAll")}
+            </Button>
+          )}
+          <Button onClick={handleOpenModal}>{t("addFile")}</Button>
+        </Space>
       }
-      className="flex min-h-0 flex-1 flex-col overflow-hidden p-3"
+      className="rounded-lg bg-white dark:bg-[#1F2024] flex flex-col flex-1 h-full gap-3 p-3"
     >
-      <ConversionSettingsDialog
-        open={isSettingsOpen}
-        files={stagedFiles}
-        isDragging={isDragging}
-        outputType={outputType}
-        outputFormat={outputFormat}
-        quality={quality}
-        isSubmitting={isSubmitting}
-        onOpenChange={(open) => {
-          setIsSettingsOpen(open);
-          if (!open) setIsDragging(false);
-        }}
-        onBrowse={() => void handleBrowseFiles()}
-        onDrop={(event) => void handleDrop(event)}
-        onDragOver={handleDragOver}
-        onDragLeave={handleDragLeave}
-        onRemove={(path) =>
-          setStagedFiles((current) =>
-            current.filter((file) => file.path !== path),
-          )
+      <Modal
+        title={t("addFile")}
+        open={addModalOpen}
+        onCancel={() => setAddModalOpen(false)}
+        footer={
+          <Space>
+            <Button
+              key="add"
+              variant="outline"
+              onClick={() => doAddConversion(false)}
+            >
+              {t("addToList")}
+            </Button>
+            <Button key="convert" onClick={() => doAddConversion(true)}>
+              {t("convertNow")}
+            </Button>
+          </Space>
         }
-        onClear={() => setStagedFiles([])}
-        onOutputTypeChange={handleOutputTypeChange}
-        onOutputFormatChange={setOutputFormat}
-        onQualityChange={setQuality}
-        onSubmit={(startImmediately) =>
-          void handleSubmitBatch(startImmediately)
-        }
-      />
+      >
+        <Form layout="vertical" className="mt-4">
+          <Form.Item label={t("filePath")}>
+            <Space.Compact style={{ width: "100%" }}>
+              <Input
+                value={filePath}
+                readOnly
+                placeholder={t("pleaseSelectFile")}
+              />
+              <AntButton onClick={handleBrowseFile}>{t("browse")}</AntButton>
+            </Space.Compact>
+          </Form.Item>
+          <Form.Item label={t("outputFormat")}>
+            <Select
+              value={outputFormat}
+              onChange={setOutputFormat}
+              options={FORMAT_OPTIONS}
+            />
+          </Form.Item>
+          <Form.Item label={t("quality")}>
+            <Select
+              value={quality}
+              onChange={setQuality}
+              options={QUALITY_OPTIONS}
+            />
+          </Form.Item>
+        </Form>
+      </Modal>
 
-      <ConversionTaskList
-        data={data}
-        error={error}
-        isLoading={isLoading}
-        page={page}
+      <div className="flex flex-col gap-3 flex-1 overflow-auto">
+        {isLoading && <Loading />}
+        {!isLoading && data?.list?.length === 0 && (
+          <div className="flex h-full flex-1 flex-row items-center justify-center rounded-lg bg-white dark:bg-[#1F2024]">
+            <Empty description={t("noData")} />
+          </div>
+        )}
+        {!isLoading &&
+          Array.isArray(data?.list) &&
+          data.list.length > 0 &&
+          data.list.map((item: Conversion) => (
+            <div
+              key={item.id}
+              className="flex flex-col gap-2 rounded-lg bg-[#FAFCFF] p-3 dark:bg-[#27292F]"
+            >
+              <div className="flex flex-row items-center justify-between">
+                <div className="flex flex-row items-center gap-2">
+                  <span className="text-sm text-[#343434] dark:text-[#B4B4B4]">
+                    {item.name}
+                  </span>
+                  <Badge
+                    status={
+                      STATUS_COLORS[item.status] as
+                        | "default"
+                        | "processing"
+                        | "success"
+                        | "error"
+                    }
+                    text={
+                      <span className="text-xs">
+                        {item.status === "converting"
+                          ? `${item.progress}%`
+                          : item.status}
+                      </span>
+                    }
+                  />
+                  {item.outputFormat && (
+                    <span className="text-xs text-[#AAB5CB]">
+                      → .{item.outputFormat}
+                    </span>
+                  )}
+                </div>
+                <div className="flex flex-row gap-3">{renderActions(item)}</div>
+              </div>
+              {item.status === "converting" && (
+                <Progress
+                  percent={item.progress}
+                  size="small"
+                  showInfo={false}
+                />
+              )}
+              <div className="text-xs text-[#AAB5CB]">
+                {item.status === "done" && item.outputPath
+                  ? item.outputPath
+                  : item.path}
+              </div>
+              {item.status === "failed" && item.error && (
+                <div className="text-xs text-red-500">{item.error}</div>
+              )}
+            </div>
+          ))}
+      </div>
+
+      <Pagination
+        className="flex justify-end"
+        current={page}
         pageSize={pageSize}
-        onPageChange={setPage}
-        onPageSizeChange={(size) => {
-          setPage(1);
-          setPageSize(size);
+        onChange={(p, ps) => {
+          setPage(p);
+          setPageSize(ps);
         }}
-        onRefresh={() => void mutate()}
-        onStart={(id) => void handleStart(id)}
-        onStop={(id) => void handleStop(id)}
-        onDelete={(id) => void handleDelete(id)}
-        onOpenFolder={(path) => void handleOpenFolder(path)}
-        onConvertAll={() => void handleConvertAll()}
-        onStopAll={() => void handleStopAll()}
-        onClearCompleted={() => void handleClearCompleted()}
+        total={data?.total ?? 0}
       />
     </PageContainer>
   );

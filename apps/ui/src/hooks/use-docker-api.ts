@@ -1,19 +1,11 @@
-import type { DownloadTask } from "@mediago/common";
-import { createDockerDownloadTasks } from "@/api/docker-download-task";
-
-interface AddVideosToDockerOptions {
-  items: Omit<DownloadTask, "id">[];
-  immediate?: boolean;
-}
-
-export function postVideosToDocker({
-  items,
-  immediate = false,
-}: AddVideosToDockerOptions) {
-  return createDockerDownloadTasks(items, immediate);
-}
+import { DownloadTask } from "@mediago/shared-common";
+import axios from "axios";
+import { useShallow } from "zustand/react/shallow";
+import { appStoreSelector, useAppStore } from "@/store/app";
 
 export function useDockerApi() {
+  const { dockerUrl, apiKey } = useAppStore(useShallow(appStoreSelector));
+
   const addVideosToDocker = ({
     items,
     immediate = false,
@@ -21,9 +13,10 @@ export function useDockerApi() {
     items: Omit<DownloadTask, "id">[];
     immediate?: boolean;
   }) => {
-    return postVideosToDocker({
-      items,
-      immediate,
+    return axios.post(`${dockerUrl}/api/add-download-items`, {
+      videos: items,
+      startDownload: immediate,
+      auth: apiKey,
     });
   };
 

@@ -1,35 +1,31 @@
-import { useCallback, useEffect, useRef } from "react";
-import { cn } from "@/utils";
-import { Textarea } from "@/components/ui/textarea";
+import { useRef, useEffect } from "react";
+import Input, { TextAreaProps } from "antd/es/input";
+import { cn, isWeb } from "@/utils";
 
-export type BatchUrlTextareaProps = React.ComponentProps<typeof Textarea>;
+const { TextArea } = Input;
+
+export interface BatchUrlTextareaProps extends TextAreaProps {}
 
 export function BatchUrlTextarea({
   className,
-  ref,
   ...props
 }: BatchUrlTextareaProps) {
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const textareaRef = useRef<any>(null);
   const highlightRef = useRef<HTMLDivElement>(null);
-  const setTextareaRef = useCallback(
-    (element: HTMLTextAreaElement | null) => {
-      textareaRef.current = element;
-      if (typeof ref === "function") ref(element);
-      else if (ref) ref.current = element;
-    },
-    [ref],
-  );
 
   useEffect(() => {
     const handleScroll = () => {
-      if (textareaRef.current && highlightRef.current) {
-        const textarea = textareaRef.current;
+      if (
+        textareaRef.current?.resizableTextArea?.textArea &&
+        highlightRef.current
+      ) {
+        const textarea = textareaRef.current.resizableTextArea.textArea;
         highlightRef.current.scrollTop = textarea.scrollTop;
         highlightRef.current.scrollLeft = textarea.scrollLeft;
       }
     };
 
-    const textarea = textareaRef.current;
+    const textarea = textareaRef.current?.resizableTextArea?.textArea;
     if (textarea) {
       textarea.addEventListener("scroll", handleScroll);
       return () => textarea.removeEventListener("scroll", handleScroll);
@@ -56,22 +52,20 @@ export function BatchUrlTextarea({
   };
 
   return (
-    <div className="relative inline-block w-full rounded-md bg-surface-raised">
+    <div className="relative inline-block w-full">
       <div
         ref={highlightRef}
         className={cn(
-          "pointer-events-none absolute inset-0 z-1 overflow-hidden wrap-break-word whitespace-pre border border-transparent px-3 py-2 text-base leading-6 text-transparent md:text-sm md:leading-5",
+          "z-1 whitespace-pre wrap-break-word absolute top-0 left-0 right-0 bottom-0 pointer-events-none overflow-hidden border border-transparent text-transparent",
+          [isWeb ? "py-1 px-[11px]" : "py-0 px-[7px]"],
         )}
       >
         {renderHighlightedText()}
       </div>
-      <Textarea
-        ref={setTextareaRef}
+      <TextArea
+        ref={textareaRef}
         {...props}
-        className={cn(
-          "relative z-2 min-h-0 field-sizing-fixed bg-transparent! leading-6 md:leading-5",
-          className,
-        )}
+        className={cn("z-2 bg-transparent! relative", className)}
       />
     </div>
   );

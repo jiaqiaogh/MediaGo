@@ -1,32 +1,50 @@
-import { DownloadType } from "@mediago/common";
+import { DownloadType } from "@mediago/shared-common";
 import { cva, type VariantProps } from "class-variance-authority";
 import * as React from "react";
 
-import { cn } from "../../lib/utils";
+import { cn } from "@/lib/utils";
 
+/**
+ * Badge styling is warm-palette first. Variants broadly fall into two
+ * camps:
+ *
+ * 1. Status variants (default / secondary / destructive / success /
+ *    warning / outline) follow Cursor's warm-crimson hover + oklab
+ *    border treatment. No bright primary brand colors here — those are
+ *    reserved for actual call-to-action buttons.
+ *
+ * 2. Timeline variants (thinking / grep / read / edit / mediago) map
+ *    Cursor's AI-timeline accent palette onto our DownloadType enum so
+ *    the popup's source list reads at a glance. Each color is a soft
+ *    desaturated pastel — surface tint + fully-opaque label — that sits
+ *    calmly on the cream background and doesn't fight CTA buttons.
+ */
 const badgeVariants = cva(
-  "inline-flex items-center rounded-md border px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide transition-colors",
+  "inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide transition-colors",
   {
     variants: {
       variant: {
-        default: "border-primary/20 bg-primary/10 text-brand-foreground",
-        secondary: "border-transparent bg-secondary text-secondary-foreground",
-        destructive:
-          "border-destructive-badge-border bg-destructive-badge-background text-destructive-badge-foreground",
-        outline: "border-border bg-transparent text-foreground-secondary",
-        success:
-          "border-success-badge-border bg-success-badge-background text-success-badge-foreground",
-        warning:
-          "border-warning-badge-border bg-warning-badge-background text-warning-badge-foreground",
-        thinking: "border-primary/20 bg-primary/10 text-brand-foreground",
-        grep: "border-primary/20 bg-primary/10 text-brand-foreground",
-        read: "border-primary/20 bg-primary/10 text-brand-foreground",
-        edit: "border-primary/20 bg-primary/10 text-brand-foreground",
-        mediago: "border-primary/20 bg-primary/10 text-brand-foreground",
+        default:
+          "border-transparent bg-secondary text-secondary-foreground hover:bg-secondary/80",
+        secondary:
+          "border-transparent bg-surface-400 text-foreground/70 hover:text-destructive",
+        destructive: "border-transparent bg-destructive/15 text-destructive",
+        outline: "border-border text-foreground/70",
+        success: "border-transparent bg-success/15 text-success",
+        warning: "border-transparent bg-gold/20 text-gold",
+        /* --- timeline variants — match DownloadType labels --- */
+        thinking:
+          "border-transparent bg-timeline-thinking/25 text-timeline-thinking",
+        grep: "border-transparent bg-timeline-grep/25 text-timeline-grep",
+        read: "border-transparent bg-timeline-read/25 text-timeline-read",
+        edit: "border-transparent bg-timeline-edit/25 text-timeline-edit",
+        mediago: "border-transparent bg-orange/15 text-orange",
       },
       tone: {
         solid: "",
-        soft: "opacity-90",
+        /* Softer, desaturated version used by SourceItem/StatusBadge
+         * where we layer a badge over a colored card. Purely optical. */
+        soft: "shadow-[inset_0_0_0_1px_rgb(0_0_0_/_0.02)]",
       },
     },
     defaultVariants: {
@@ -50,21 +68,25 @@ function Badge({ className, variant, tone, ...props }: BadgeProps) {
   );
 }
 
+/**
+ * Map a DownloadType to its timeline variant. Keeps the mapping in one
+ * place so SourceItem and anywhere else that renders a type badge
+ * agree — and so `cva`'s variant union stays the source of truth.
+ */
 export function variantForDownloadType(
   type: DownloadType | string,
 ): "thinking" | "grep" | "read" | "edit" | "mediago" | "secondary" {
   switch (type) {
     case DownloadType.bilibili:
-      return "thinking";
+      return "thinking"; // warm peach — Bilibili
     case DownloadType.direct:
-      return "grep";
+      return "grep"; // sage — direct file match
     case DownloadType.youtube:
-    case DownloadType.xiaohongshu:
-      return "read";
+      return "read"; // blue — external read
     case DownloadType.m3u8:
-      return "edit";
+      return "edit"; // lavender — stream processing
     case DownloadType.mediago:
-      return "mediago";
+      return "mediago"; // brand orange
     default:
       return "secondary";
   }

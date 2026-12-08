@@ -19,14 +19,15 @@ if (!process.env.APP_NAME) {
 }
 
 export const appName = process.env.APP_NAME;
-// Keep portable builds self-contained inside PORTABLE_EXECUTABLE_DIR/data.
-export const workspace = process.env.PORTABLE_EXECUTABLE_DIR
-  ? resolve(process.env.PORTABLE_EXECUTABLE_DIR, "data")
-  : resolve(appData, appName);
+export const workspace = resolve(appData, appName);
 export const defaultScheme = appName;
+export const PERSIST_MEDIAGO = "persist:mediago";
 export const PERSIST_WEBVIEW = "persist:webview";
 export const PRIVACY_WEBVIEW = "webview";
 export const db = resolve(workspace, "app.db");
 export const logDir = resolve(workspace, "logs");
 
-export const mobileUA = `Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${process.versions.chrome} Mobile Safari/537.36`;
+// user agent
+export const pcUA = "";
+export const mobileUA =
+  "Mozilla/5.0 (Linux; Android 11; SAMSUNG SM-G973U) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/14.2 Chrome/87.0.4280.141 Mobile Safari/537.36";

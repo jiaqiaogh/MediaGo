@@ -1,10 +1,9 @@
 import { create } from "zustand";
 import { immer } from "zustand/middleware/immer";
+import i18n from "../i18n";
+import { resolveAppLanguage } from "../utils";
+import { AppLanguage, AppStore, AppTheme } from "@mediago/shared-common";
 import { persist } from "zustand/middleware";
-import { isWeb } from "../environment";
-import { migrateAppStore } from "./app-store-migration";
-import { AppLanguage, type AppStore, AppTheme } from "@mediago/common";
-import { syncAppLanguage } from "../i18n/app-language";
 
 const initialState: AppStore = {
   local: "",
@@ -31,8 +30,6 @@ const initialState: AppStore = {
   dockerUrl: "",
   closeMainWindow: false,
   apiKey: "",
-  enableMcp: false,
-  mcpToken: "",
 };
 
 type Actions = {
@@ -42,52 +39,30 @@ type Actions = {
 export const useAppStore = create<AppStore & Actions>()(
   immer(
     persist(
-      (set, get) => ({
+      (set) => ({
         ...initialState,
-        setAppStore: (values) => {
-          // Initial config reconciliation intentionally sends the language even
-          // when the persisted value is unchanged. "system" must be resolved
-          // again because the OS language may have changed since last launch.
-          if (values.language !== undefined) {
-            void syncAppLanguage(values.language);
-          }
-
-          const current = get();
-          const changedEntries = Object.entries(values).filter(
-            ([key, value]) => !Object.is(current[key as keyof AppStore], value),
-          );
-          if (changedEntries.length === 0) return;
-
+        setAppStore: (values) =>
           set((state) => {
-            changedEntries.forEach(([key, value]) => {
-              (state as Record<string, unknown>)[key] = value;
+            const { language } = values;
+            if (language) {
+              i18n.changeLanguage(resolveAppLanguage(language));
+            }
+
+            Object.entries(values).forEach(([key, val]) => {
+              (state as any)[key] = val;
             });
-          });
-        },
+          }),
       }),
       {
         name: "appstore-storage",
-        version: 1,
-        migrate: migrateAppStore,
-        partialize: (state) => {
-          const {
-            setAppStore: _setAppStore,
-            mcpToken: _mcpToken,
-            proxy: _proxy,
-            apiKey,
-            ...rest
-          } = state;
-          // Persist apiKey only in web mode (where it is the session credential);
-          // desktop loads server config directly from Go Core on every launch.
-          return isWeb ? { ...rest, apiKey } : rest;
-        },
       },
     ),
   ),
 );
 
 export const appStoreSelector = (state: AppStore & Actions) => {
-  const { setAppStore: _setAppStore, ...appStore } = state;
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { setAppStore, ...appStore } = state;
   return appStore;
 };
 

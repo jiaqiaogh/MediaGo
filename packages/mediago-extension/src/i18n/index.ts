@@ -1,8 +1,29 @@
 import i18next, { type i18n } from "i18next";
 import { initReactI18next } from "react-i18next";
 
-import { type SupportedLanguage } from "./language";
-import { resources } from "./resources";
+import { resources, type SupportedLanguage } from "./resources";
+
+export type ExtensionLanguage = "system" | SupportedLanguage;
+
+/**
+ * Reduce the persisted `language` setting to a concrete resource key.
+ *
+ * `system` means "follow the browser". `chrome.i18n.getUILanguage()` is
+ * available in both extension pages and service workers, and — unlike
+ * `navigator.language` — it reports the Chrome UI language rather than
+ * whatever the active page advertises. Fall back to `navigator.language`
+ * if somehow unavailable (non-Chrome hosts, tests).
+ */
+export function resolveLanguage(
+  setting: ExtensionLanguage | undefined,
+): SupportedLanguage {
+  if (setting === "zh" || setting === "en") return setting;
+  const uiLang =
+    (typeof chrome !== "undefined" && chrome.i18n?.getUILanguage?.()) ||
+    (typeof navigator !== "undefined" ? navigator.language : "") ||
+    "";
+  return uiLang.toLowerCase().startsWith("zh") ? "zh" : "en";
+}
 
 /**
  * Build a fresh i18next instance wired to React. Each extension page
@@ -23,6 +44,4 @@ export function createExtensionI18n(initialLng: SupportedLanguage): i18n {
 }
 
 export { resources } from "./resources";
-export { resolveLanguage } from "./language";
-export type { ExtensionLanguage } from "../shared/types";
-export type { SupportedLanguage } from "./language";
+export type { SupportedLanguage } from "./resources";

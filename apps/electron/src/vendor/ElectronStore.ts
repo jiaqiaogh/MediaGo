@@ -1,11 +1,15 @@
+import { provide } from "@inversifyjs/binding-decorators";
 import Store from "electron-store";
+import { injectable } from "inversify";
 import { workspace } from "../utils";
 
 interface WindowBoundsStore {
-  mainBounds?: Partial<Electron.Rectangle>;
-  browserBounds?: Partial<Electron.Rectangle>;
+  mainBounds?: Electron.Rectangle;
+  browserBounds?: Electron.Rectangle;
 }
 
+@injectable()
+@provide()
 export default class ElectronStore extends Store<WindowBoundsStore> {
   constructor() {
     super({

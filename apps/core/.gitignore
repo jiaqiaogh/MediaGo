@@ -34,10 +34,8 @@ files
 swagger.json
 swagger.yaml
 
-# Embedded UI assets (populated by build)
+# Embedded player UI assets (populated by build)
 assets/player/*
-!assets/player/placeholder.txt
-assets/web/*
-!assets/web/placeholder.txt
+!assets/player/.gitkeep
 
 /server

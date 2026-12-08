@@ -2,41 +2,34 @@
 layout: home
 
 hero:
-  name: "MediaGo"
-  text: "クロスプラットフォーム動画ダウンローダー"
-  tagline: "ビルトインのスニッフィング — ページを開いて、欲しいリソースを選んで、保存するだけ。パケットキャプチャ不要、プラグイン不要、コマンドライン不要。"
+  name: "オンライン動画ダウンロード"
+  text: "簡単に使えて、素早くダウンロード"
+  tagline: 簡単に学べ、パケットキャプチャは不要、プラグインのインストールも不要
   image:
     src: /home.png
-    alt: MediaGo ホーム画面
+    alt: home
   actions:
     - theme: brand
       text: すぐに開始
-      link: /jp/guides
+      link: /guides
     - theme: alt
       text: 使用説明
-      link: /jp/documents
+      link: /documents
 
 features:
-  - title: クイックスタート
-    details: MediaGo をインストールし、内蔵ブラウザで最初のダウンロードを作成します。
-    link: /jp/guides
-  - title: ユーザーガイド
-    details: リソース検出、ダウンロードキュー、形式変換、モバイル再生を確認します。
-    link: /jp/documents
-  - title: ブラウザ拡張機能
-    details: Chrome または Edge でリソースを検出し、MediaGo に送信します。
-    link: /jp/extension
-  - title: HTTP API
-    details: スクリプトや外部アプリからタスク作成、進捗確認、一覧管理を行います。
-    link: /jp/api
-  - title: サーバーへの導入
-    details: サーバーや NAS に MediaGo を導入し、ブラウザから利用します。
-    link: /jp/bt-install
-  - title: リファレンスとサポート
-    details: 対応サイト、旧バージョン、フィードバック方法を確認します。
-    link: /jp/list
+  - icon: ⏩
+    title: パケットキャプチャ不要
+    details: ソフトウェア内蔵のブラウザを使用して、ウェブページの動画リソースを簡単にスニッフし、スニッフしたリソースのリストからダウンロードしたいリソースを選択できます。シンプルで高速です。
+  - icon: 📱
+    title: モバイル再生
+    details: PCとモバイルデバイス間でシームレスに切り替えができ、ダウンロードが完了するとすぐにスマホで動画を視聴できます。
+  - icon: ⚡️
+    title: バッチダウンロード対応
+    details: 複数の動画やライブストリーミングリソースを同時にダウンロードでき、高速な帯域幅が無駄に使われることはありません。
+  - icon: 🎉
+    title: Dockerデプロイ対応
+    details: Web端をDockerでデプロイでき、簡単で迅速に設定できます。
+  - icon: 🦞
+    title: OpenClaw Skill
+    details: AI コーディングアシスタント（OpenClaw、Claude Code など）で自然言語を使って動画をダウンロード。ワンコマンドでインストール。
 ---
-
-## プライバシーと Code signing policy
-
-[プライバシー](/jp/privacy) · [Code signing policy（英語）](/en/code-signing)。Windows SignPath 署名は申請準備中です。既存の未署名版は未署名のままです。

@@ -7,14 +7,16 @@ import {
   startConversion as startApi,
   stopConversion as stopApi,
 } from "@/api/conversion";
-import type { ConversionPagination, ConversionResponse } from "@mediago/common";
+import type {
+  ConversionPagination,
+  ConversionResponse,
+} from "@mediago/shared-common";
 
 export function useConversions(pagination: ConversionPagination) {
   const { data, isLoading, error, mutate } = useSWR(
     [getConversionsKey, pagination.current, pagination.pageSize],
     () => getConversions(pagination),
     {
-      keepPreviousData: true,
       refreshInterval: (latestData: unknown) => {
         const d = latestData as ConversionResponse | undefined;
         return d?.list?.some((i) => i.status === "converting") ? 1000 : 0;

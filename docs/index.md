@@ -3,12 +3,12 @@
 layout: home
 
 hero:
-  name: "MediaGo"
-  text: "跨平台视频下载器"
-  tagline: "内置嗅探，打开网页、选一下想要的资源、保存完事。不用抓包，不用折腾浏览器插件，不用碰命令行。"
+  name: "在线视频下载"
+  text: "简单易用，快速下载"
+  tagline: 简单易学，无需抓包，不需要安装插件
   image:
     src: /home.png
-    alt: MediaGo 首页
+    alt: home
   actions:
     - theme: brand
       text: 快速开始
@@ -18,32 +18,19 @@ hero:
       link: /documents
 
 features:
-  - title: 快速开始
-    details: 完成安装，并用内置浏览器创建第一个下载任务。
-    link: /guides
-  - title: 使用说明
-    details: 了解资源嗅探、下载队列、格式转换与移动播放。
-    link: /documents
-  - title: 浏览器扩展
-    details: 在 Chrome 或 Edge 中发现资源并发送到 MediaGo。
-    link: /extension
-  - title: HTTP API
-    details: 通过脚本和第三方应用创建任务、查询进度与管理列表。
-    link: /api
-  - title: 服务端部署
-    details: 在服务器或 NAS 上部署 MediaGo，并通过浏览器访问。
-    link: /bt-install
-  - title: 常见问题与支持
-    details: 排查下载问题，确认站点支持情况，并提交反馈。
-    link: /qa
+  - icon: ⏩
+    title: 无需抓包
+    details: 使用软件自带浏览器可以轻松嗅探网页中的视频资源，通过嗅探到的资源列表选择自己想要下载的资源，简单快速。
+  - icon: 📱
+    title: 移动播放
+    details: 可以轻松无缝的在PC和移动设备之前切换，下载完成后即可使用手机观看视频。
+  - icon: ⚡️
+    title: 支持批量下载
+    details: 支持同时下载多个视频和直播资源，高速带宽不闲置。
+  - icon: 🎉
+    title: 支持 docker 部署
+    details: 支持 docker 部署 web 端，方便快捷。
+  - icon: 🦞
+    title: OpenClaw Skill
+    details: 支持通过 AI 编程助手（OpenClaw、Claude Code 等）用自然语言下载视频，一键安装即可使用。
 ---
-
-<script setup>
-import HomeTopics from "./.vitepress/theme/components/HomeTopics.vue";
-</script>
-
-<HomeTopics />
-
-## 隐私与代码签名
-
-[隐私政策](/privacy) · [Code signing policy](/code-signing)。Windows SignPath 签名尚在申请准备阶段，已有未签名发布包仍然未签名。

@@ -3,7 +3,7 @@ import type {
   Conversion,
   ConversionPagination,
   ConversionResponse,
-} from "@mediago/common";
+} from "@mediago/shared-common";
 
 export const getConversionsKey = "/api/conversions";
 export const getConversions = (

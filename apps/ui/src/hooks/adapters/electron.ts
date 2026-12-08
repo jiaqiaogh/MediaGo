@@ -1,15 +1,20 @@
-import type { PlatformApi } from "@mediago/common";
-import type { IpcListener } from "./utils";
+import type { PlatformApi } from "@mediago/shared-common";
 
 /**
  * Electron platform adapter.
- * Delegates to window.electron exposed by @mediago/electron-preload,
- * which centrally unwraps IPC envelopes and returns unsubscribe closures from on().
+ * Simply delegates to window.electron which exposes the nested PlatformApi.
  */
 export const electronPlatformAdapter: PlatformApi =
-  (typeof window !== "undefined" && (window.electron as PlatformApi)) ||
-  ({} as PlatformApi);
+  (window.electron as PlatformApi) ?? ({} as PlatformApi);
 
-export const electronIpcAdapter: IpcListener = {
-  on: (eventName, func) => window.electron?.on?.(eventName, func) ?? (() => {}),
+/**
+ * Electron IPC event adapter — uses on/off from window.electron.
+ */
+export const electronIpcAdapter = {
+  on: (eventName: string, func: (...args: unknown[]) => void) => {
+    window.electron?.on?.(eventName, func);
+  },
+  off: (eventName: string, func: (...args: unknown[]) => void) => {
+    window.electron?.off?.(eventName, func);
+  },
 };

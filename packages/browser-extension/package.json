@@ -9,18 +9,18 @@
     "type:check": "tsc --noEmit"
   },
   "dependencies": {
-    "@mediago/common": "workspace:*"
+    "@mediago/shared-common": "workspace:*"
   },
   "devDependencies": {
-    "@types/node": "^26.3.0",
-    "tsdown": "^0.22.14",
-    "typescript": "^7.0.2"
+    "@types/node": "^24.7.2",
+    "typescript": "^6.0.2",
+    "tsdown": "^0.15.9"
   },
+  "main": "./build/index.js",
+  "module": "./build/index.js",
   "types": "./build/index.d.ts",
   "exports": {
     ".": "./build/index.js",
-    "./site-adapter-matches": "./build/site-adapter-matches.js",
-    "./site-adapters": "./build/site-adapters.js",
     "./package.json": "./package.json"
   },
   "author": "caorushizi",

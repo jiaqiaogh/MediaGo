@@ -1,15 +1,17 @@
+import { DownloadType } from "@mediago/shared-common";
+import localforage from "localforage";
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { createJSONStorage, persist } from "zustand/middleware";
 import { immer } from "zustand/middleware/immer";
-import { SMART_DOWNLOAD_TYPE, type DownloadFormType } from "./download-dialog";
 
 type State = {
+  // Last download type
   lastIsBatch: boolean;
-  lastDownloadTypes: DownloadFormType;
+  lastDownloadTypes: DownloadType;
 };
 
 type Actions = {
-  setLastDownloadTypes: (type: DownloadFormType) => void;
+  setLastDownloadTypes: (type: DownloadType) => void;
   setLastIsBatch: (isBatch: boolean) => void;
 };
 
@@ -17,7 +19,7 @@ export const useConfigStore = create<State & Actions>()(
   persist(
     immer((set) => ({
       lastIsBatch: false,
-      lastDownloadTypes: SMART_DOWNLOAD_TYPE,
+      lastDownloadTypes: DownloadType.m3u8,
       setLastDownloadTypes: (type) => {
         set((state) => {
           state.lastDownloadTypes = type;
@@ -31,6 +33,7 @@ export const useConfigStore = create<State & Actions>()(
     })),
     {
       name: "config-storage",
+      storage: createJSONStorage(() => localforage),
     },
   ),
 );

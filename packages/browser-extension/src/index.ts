@@ -1,43 +1,107 @@
-import { startPageRuntime } from "./runtime";
-import { findPageAdapter } from "./site-adapters/registry";
+import { type DownloadTask, DownloadType } from "@mediago/shared-common";
 
-const RUNTIME_CLEANUP_KEY = "__mediagoPageRuntimeCleanup__";
+const CARD_SELECTOR = ".bili-video-card__wrap";
+const LINK_SELECTOR = ".bili-video-card__image--link";
+const TITLE_SELECTOR = ".bili-video-card__info--tit";
+const AD_SELECTOR = ".bili-video-card__info--ad";
 
-type PageBridge = {
-  submitDownloadCandidate?: (candidate: {
-    url: string;
-    name: string;
-    type: string;
-  }) => Promise<void> | void;
-};
+function showDownloadDialog(items: Omit<DownloadTask, "id">[]) {
+  window.electron.browser.showDownloadDialog(items);
+}
 
-type RuntimeWindow = Window & {
-  [RUNTIME_CLEANUP_KEY]?: () => void;
-  mediagoPageBridge?: PageBridge;
-};
+const STYLES = `
+  .mg-button {
+    color: #fff;
+    background-color: #409eff;
+    border-color: #409eff;
+    padding: 0 5px;
+    border-radius: 4px;
+    cursor: pointer;
+    display: inline-block;
+    text-align: center;
+    text-decoration: none;
+    outline: none;
+    font-size: 14px;
+    line-height: 1.5;
+    position: absolute;
+    top: 5px;
+    right: 5px;
+    z-index: 30;
+  }
+  .mg-button:hover {
+    background-color: #66b1ff;
+    border-color: #66b1ff;
+  }
+`;
 
-const runtimeWindow = window as RuntimeWindow;
-const adapter = findPageAdapter(window.location);
+class BilibiliButton extends HTMLElement {
+  connectedCallback() {
+    const shadow = this.attachShadow({ mode: "open" });
 
-if (adapter && !runtimeWindow[RUNTIME_CLEANUP_KEY]) {
-  const stopRuntime = startPageRuntime({
-    adapter,
-    document,
-    transport(candidate) {
-      void runtimeWindow.mediagoPageBridge?.submitDownloadCandidate?.(
-        candidate,
-      );
-    },
+    const style = document.createElement("style");
+    style.textContent = STYLES;
+
+    const button = document.createElement("div");
+    button.className = "mg-button";
+    button.textContent = "下载";
+    button.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+
+      // Find the parent card from the button's own position in the DOM
+      const card = this.closest(CARD_SELECTOR);
+      if (!card) return;
+
+      const link = card.querySelector(
+        LINK_SELECTOR,
+      ) as HTMLAnchorElement | null;
+      if (!link) return;
+
+      const url = link.getAttribute("href") || "";
+      const name =
+        card.querySelector(TITLE_SELECTOR)?.textContent?.trim() || "";
+
+      showDownloadDialog([{ name, url, type: DownloadType.bilibili }]);
+    });
+
+    shadow.appendChild(style);
+    shadow.appendChild(button);
+  }
+}
+
+customElements.define("bilibili-button", BilibiliButton);
+
+function injectButtons() {
+  const cards = document.querySelectorAll(
+    `${CARD_SELECTOR}:not([data-mg-injected])`,
+  );
+
+  cards.forEach((card) => {
+    if (card.classList.contains("__scale-wrap")) {
+      card.setAttribute("data-mg-injected", "skip");
+      return;
+    }
+
+    if (!card.querySelector(LINK_SELECTOR)) return;
+
+    if (card.querySelector(AD_SELECTOR)) {
+      card.setAttribute("data-mg-injected", "ad");
+      return;
+    }
+
+    card.appendChild(document.createElement("bilibili-button"));
+    card.setAttribute("data-mg-injected", "true");
+  });
+}
+
+if (location.hostname === "www.bilibili.com") {
+  injectButtons();
+
+  const observer = new MutationObserver(() => {
+    injectButtons();
   });
 
-  const cleanup = () => {
-    stopRuntime();
-    window.removeEventListener("pagehide", cleanup);
-    if (runtimeWindow[RUNTIME_CLEANUP_KEY] === cleanup) {
-      delete runtimeWindow[RUNTIME_CLEANUP_KEY];
-    }
-  };
-
-  runtimeWindow[RUNTIME_CLEANUP_KEY] = cleanup;
-  window.addEventListener("pagehide", cleanup, { once: true });
+  const target =
+    document.querySelector(".bili-feed4-layout, .container") || document.body;
+  observer.observe(target, { childList: true, subtree: true });
 }

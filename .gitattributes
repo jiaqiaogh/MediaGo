@@ -1,3 +1,0 @@
-# Shell scripts MUST keep LF endings — CRLF from Windows checkouts breaks
-# /bin/sh inside Linux containers (`/bin/sh^M: bad interpreter`).
-*.sh text eol=lf

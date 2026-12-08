@@ -1,133 +1,103 @@
-import { DownloadFilter } from "@mediago/common";
+import type { DownloadFilter, DownloadTask } from "@mediago/shared-common";
 import { useMemoizedFn } from "ahooks";
-import { Plus } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { App, Empty } from "antd";
+import { produce } from "immer";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router-dom";
-import { toast } from "@/components/ui/toast";
-import {
-  deleteDockerDownloadTask,
-  startDockerDownload,
-  stopDockerDownload,
-} from "@/api/docker-download-task";
-import {
-  deleteDownloadTask,
-  startDownload,
-  stopDownload,
-} from "@/api/download-task";
-import emptyCompleted from "@/assets/images/empty-states/empty-completed.png";
-import emptyDownloads from "@/assets/images/empty-states/empty-downloads.png";
-import emptyError from "@/assets/images/empty-states/empty-error.png";
-import { AppEmptyState } from "@/components/app-empty-state";
+import DownloadForm, { type DownloadFormRef } from "@/components/download-form";
 import Loading from "@/components/loading";
-import { Button } from "@/components/ui/button";
 import { EDIT_DOWNLOAD } from "@/const";
 import { usePlatform } from "@/hooks/use-platform";
-import { taskRefKey, type DownloadTaskDetails } from "@/hooks/use-tasks";
-import { useDownloadDialogStore } from "@/store/download-dialog";
+import {
+  startDownload,
+  stopDownload,
+  stopDownloads,
+  deleteDownloadTask,
+} from "@/api/download-task";
+import { useTasks } from "@/hooks/use-tasks";
 import { cn, tdApp } from "@/utils";
 import { DownloadTaskItem } from "./download-item";
 import { ListHeader } from "./list-header";
 
 interface Props {
   filter: DownloadFilter;
-  data: DownloadTaskDetails[];
-  isLoading: boolean;
-  error?: unknown;
-  mutate: () => Promise<unknown>;
 }
 
-export function DownloadTaskList({
-  filter,
-  data,
-  isLoading,
-  error,
-  mutate,
-}: Props) {
-  const [selected, setSelected] = useState<string[]>([]);
+export function DownloadTaskList({ filter }: Props) {
+  const [selected, setSelected] = useState<number[]>([]);
   const { contextMenu } = usePlatform();
+  const { message } = App.useApp();
   const { t } = useTranslation();
-  const openNew = useDownloadDialogStore((state) => state.openNew);
-  const openEdit = useDownloadDialogStore((state) => state.openEdit);
-  const refreshTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(
-    () => () => {
-      if (refreshTimeoutRef.current) clearTimeout(refreshTimeoutRef.current);
-    },
-    [],
-  );
+  const editFormRef = useRef<DownloadFormRef>(null);
+  const refreshTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const downloadListId = useId();
+  const { mutate, isLoading, data } = useTasks(filter);
 
   useEffect(() => {
-    const selectableKeys = new Set(
-      data.filter((task) => !task.remoteOffline).map(taskRefKey),
-    );
-    setSelected((current) => current.filter((key) => selectableKeys.has(key)));
-  }, [data]);
+    return () => {
+      // Clean up any pending refresh timers
+      if (refreshTimeoutRef.current) {
+        clearTimeout(refreshTimeoutRef.current);
+        refreshTimeoutRef.current = null;
+      }
+    };
+  }, [mutate]);
 
-  const handleItemSelectChange = useMemoizedFn((task: DownloadTaskDetails) => {
-    if (task.remoteOffline) return;
-    const key = taskRefKey(task);
-    setSelected((current) =>
-      current.includes(key)
-        ? current.filter((selectedId) => selectedId !== key)
-        : [...current, key],
-    );
-  });
-
-  const selectItem = useMemoizedFn((task: DownloadTaskDetails) => {
-    if (task.remoteOffline) return;
-    const key = taskRefKey(task);
-    setSelected((current) =>
-      current.includes(key) ? current : [...current, key],
+  const handleItemSelectChange = useMemoizedFn((id: number) => {
+    setSelected(
+      produce((draft) => {
+        const index = draft.indexOf(id);
+        if (index !== -1) {
+          draft.splice(index, 1);
+        } else {
+          draft.push(id);
+        }
+      }),
     );
   });
 
   const handleSelectAll = useMemoizedFn(() => {
-    const selectable = data.filter((task) => !task.remoteOffline);
-    setSelected((current) =>
-      current.length > 0 ? [] : selectable.map(taskRefKey),
+    setSelected(
+      produce((draft) => {
+        if (draft.length) {
+          draft.splice(0, draft.length);
+        } else {
+          draft.push(...data.map((task) => task.id));
+        }
+      }),
     );
   });
 
   const listChecked = useMemo(() => {
-    const selectableCount = data.filter((task) => !task.remoteOffline).length;
-    if (selected.length === 0) return false;
-    return selected.length === selectableCount ? true : "indeterminate";
-  }, [data, selected.length]);
+    if (selected.length === 0) {
+      return false;
+    }
+    if (selected.length === data.length) {
+      return true;
+    }
+    return "indeterminate";
+  }, [selected, data.length]);
 
-  const onStartDownload = useMemoizedFn(async (task: DownloadTaskDetails) => {
-    if (task.remoteOffline) return;
-    if (task.origin === "docker") await startDockerDownload(task.id);
-    else await startDownload(task.id);
-    toast.add({ title: t("downloadStarted"), type: "success" });
-    await mutate();
+  const onStartDownload = useMemoizedFn(async (id: number) => {
+    await startDownload(id);
+
+    message.success(t("addTaskSuccess"));
+    mutate();
   });
 
-  const onStopDownload = useMemoizedFn(async (task: DownloadTaskDetails) => {
-    if (task.remoteOffline) return;
-    if (task.origin === "docker") await stopDockerDownload(task.id);
-    else await stopDownload(task.id);
-    if (refreshTimeoutRef.current) clearTimeout(refreshTimeoutRef.current);
-    refreshTimeoutRef.current = setTimeout(() => {
-      void mutate();
-      refreshTimeoutRef.current = null;
+  const onStopDownload = useMemoizedFn(async (id: number) => {
+    await stopDownload(id);
+
+    setTimeout(() => {
+      mutate();
     }, 500);
   });
 
-  const onDelete = useMemoizedFn(async (task: DownloadTaskDetails) => {
-    if (task.remoteOffline) return;
-    if (task.origin === "docker") await deleteDockerDownloadTask(task.id);
-    else await deleteDownloadTask(task.id);
-    const key = taskRefKey(task);
-    setSelected((current) =>
-      current.filter((selectedId) => selectedId !== key),
-    );
-    await mutate();
+  const handleFormConfirm = useMemoizedFn(async () => {
+    mutate();
   });
 
-  const handleContext = useMemoizedFn(async (task: DownloadTaskDetails) => {
-    if (task.remoteOffline) return;
+  const handleContext = useMemoizedFn(async (id: number) => {
     const action = await contextMenu.show([
       { key: "select", label: t("select") },
       { key: "download", label: t("download") },
@@ -135,150 +105,105 @@ export function DownloadTaskList({
       { key: "separator", label: "", type: "separator" },
       { key: "delete", label: t("delete") },
     ]);
-    if (action === "select") selectItem(task);
-    else if (action === "download") await onStartDownload(task);
-    else if (action === "refresh") await mutate();
-    else if (action === "delete") await onDelete(task);
-  });
-
-  const selectedTasks = useMemo(
-    () => data.filter((task) => selected.includes(taskRefKey(task))),
-    [data, selected],
-  );
-
-  const onDeleteItems = useMemoizedFn(async () => {
-    const results = await Promise.allSettled(
-      selectedTasks.map((task) =>
-        task.origin === "docker"
-          ? deleteDockerDownloadTask(task.id)
-          : deleteDownloadTask(task.id),
-      ),
-    );
-    const failed = results.filter(
-      (result) => result.status === "rejected",
-    ).length;
-    const message = t("batchDeleteResult", {
-      success: results.length - failed,
-      failed,
-    });
-    if (failed === 0) toast.add({ title: message, type: "success" });
-    else if (failed === results.length)
-      toast.add({ title: message, type: "error" });
-    else toast.add({ title: message, type: "warning" });
-    setSelected([]);
-    await mutate();
-  });
-
-  const onDownloadItems = useMemoizedFn(async () => {
-    const results = await Promise.allSettled(
-      selectedTasks.map((task) =>
-        task.origin === "docker"
-          ? startDockerDownload(task.id)
-          : startDownload(task.id),
-      ),
-    );
-    const failed = results.filter(
-      (result) => result.status === "rejected",
-    ).length;
-    if (failed === 0) {
-      toast.add({ title: t("downloadStarted"), type: "success" });
-    } else {
-      const message = t("batchDownloadResult", {
-        success: results.length - failed,
-        failed,
-      });
-      if (failed === results.length)
-        toast.add({ title: message, type: "error" });
-      else toast.add({ title: message, type: "warning" });
+    if (action === "select") {
+      setSelected((keys) => [...keys, id]);
+    } else if (action === "download") {
+      onStartDownload(id);
+    } else if (action === "refresh") {
+      mutate();
+    } else if (action === "delete") {
+      await deleteDownloadTask(id);
+      mutate();
     }
-    setSelected([]);
-    await mutate();
   });
 
-  const handleShowDownloadForm = useMemoizedFn((task: DownloadTaskDetails) => {
-    if (task.remoteOffline) return;
+  const onDeleteItems = useMemoizedFn(async (ids: number[]) => {
+    const results = await Promise.allSettled(ids.map((id) => deleteDownloadTask(Number(id))));
+    if (results.some(result => result.status === "rejected")) message.error("部分任务删除失败");
+    setSelected([]);
+    mutate();
+  });
+
+  const onDownloadItems = useMemoizedFn(async (ids: number[]) => {
+    await Promise.allSettled(ids.map((id) => startDownload(Number(id))));
+
+    message.success(t("addTaskSuccess"));
+    mutate();
+    setSelected([]);
+  });
+
+  const onPauseItems = useMemoizedFn(async (ids: number[]) => {
+    try { await stopDownloads(ids); await mutate(); }
+    catch (error) { message.error((error as Error).message); }
+  });
+
+  const onCancelItems = useMemoizedFn(async () => {
+    setSelected([]);
+  });
+
+  const handleShowDownloadForm = useMemoizedFn((task: DownloadTask) => {
     tdApp.onEvent(EDIT_DOWNLOAD);
-    openEdit(task);
+    const { id, name, url, headers, type, folder } = task;
+    const values = {
+      batch: false,
+      id,
+      name,
+      url,
+      headers,
+      type,
+      folder,
+    };
+    editFormRef.current?.openModal(values);
   });
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+    <div className="flex flex-col flex-1 overflow-auto">
       <ListHeader
         selected={selected}
         checked={listChecked}
         onSelectAll={handleSelectAll}
         onDeleteItems={onDeleteItems}
         onDownloadItems={onDownloadItems}
-        onCancelItems={() => setSelected([])}
+        onCancelItems={onCancelItems}
+        onPauseItems={onPauseItems}
         filter={filter}
       />
-      <div className={cn("flex w-full flex-1 shrink-0 flex-col overflow-auto")}>
-        {isLoading ? <Loading /> : null}
-        {!isLoading && error && data.length === 0 ? (
-          <AppEmptyState
-            className="h-full"
-            illustration={emptyError}
-            title={t("loadFailed")}
-            description={t("loadFailedDescription")}
-            actions={
-              <Button type="button" onClick={() => void mutate()}>
-                {t("refresh")}
-              </Button>
-            }
-          />
-        ) : null}
-        {!isLoading && !error && data.length === 0 ? (
-          <AppEmptyState
-            className="h-full"
-            illustration={
-              filter === DownloadFilter.list ? emptyDownloads : emptyCompleted
-            }
-            title={
-              filter === DownloadFilter.list
-                ? t("emptyDownloadsTitle")
-                : t("emptyCompletedTitle")
-            }
-            description={
-              filter === DownloadFilter.list
-                ? t("emptyDownloadsDescription")
-                : t("emptyCompletedDescription")
-            }
-            actions={
-              filter === DownloadFilter.list ? (
-                <Button type="button" onClick={() => openNew()}>
-                  <Plus />
-                  {t("newDownload")}
-                </Button>
-              ) : (
-                <Button
-                  nativeButton={false}
-                  render={<Link to="/" />}
-                  variant="outline"
-                >
-                  {t("downloadList")}
-                </Button>
-              )
-            }
-          />
-        ) : null}
-        {data.map((task) => (
-          <DownloadTaskItem
-            key={taskRefKey(task)}
-            task={task}
-            selected={selected.includes(taskRefKey(task))}
-            onSelectChange={handleItemSelectChange}
-            onSelect={selectItem}
-            onStartDownload={onStartDownload}
-            onStopDownload={onStopDownload}
-            onContextMenu={handleContext}
-            onDelete={onDelete}
-            onRefresh={mutate}
-            onShowEditForm={handleShowDownloadForm}
-          />
-        ))}
+      <div
+        className={cn(
+          "flex w-full flex-1 shrink-0 flex-col gap-3 overflow-auto",
+        )}
+      >
+        {isLoading && <Loading />}
+        {data.length === 0 && !isLoading && (
+          <div className="flex h-full flex-1 flex-row items-center justify-center rounded-lg bg-white dark:bg-[#1F2024]">
+            <Empty description={t("noData")} />
+          </div>
+        )}
+        {data.length > 0 &&
+          data.map((task) => {
+            return (
+              <DownloadTaskItem
+                key={task.id}
+                task={task}
+                selected={selected.includes(task.id)}
+                onSelectChange={handleItemSelectChange}
+                onStartDownload={onStartDownload}
+                onStopDownload={onStopDownload}
+                onContextMenu={handleContext}
+                onShowEditForm={handleShowDownloadForm}
+              />
+            );
+          })}
       </div>
+      <DownloadForm
+        id={downloadListId}
+        ref={editFormRef}
+        isEdit
+        onConfirm={handleFormConfirm}
+      />
     </div>
   );
 }
 
+// Legacy export for backward compatibility
 export const DownloadList = DownloadTaskList;

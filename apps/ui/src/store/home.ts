@@ -1,35 +1,36 @@
-import { DownloadFilter } from "@mediago/common";
 import { create } from "zustand";
 import { immer } from "zustand/middleware/immer";
 
 type State = {
-  pages: Record<DownloadFilter, number>;
+  page: number;
   pageSize: number;
 };
 
 type Actions = {
-  setPage: (filter: DownloadFilter, page: number) => void;
+  setPage: (page: number) => void;
   setPageSize: (size: number) => void;
 };
 
 export const useHomeStore = create<State & Actions>()(
   immer((set) => ({
-    pages: {
-      [DownloadFilter.list]: 1,
-      [DownloadFilter.done]: 1,
-    },
-    pageSize: 20,
-    setPage: (filter, page) => {
+    page: 0,
+    pageSize: 100,
+    setPage: (page) => {
       set((state) => {
-        state.pages[filter] = page;
+        state.page = page;
       });
     },
     setPageSize: (pageSize) => {
       set((state) => {
         state.pageSize = pageSize;
-        state.pages[DownloadFilter.list] = 1;
-        state.pages[DownloadFilter.done] = 1;
       });
     },
   })),
 );
+
+export const homeSelector = (s: State & Actions) => ({
+  page: s.page,
+  pageSize: s.pageSize,
+  setPage: s.setPage,
+  setPageSize: s.setPageSize,
+});

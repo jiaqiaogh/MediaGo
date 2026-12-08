@@ -1,23 +1,20 @@
 import useSWR from "swr";
 import {
-  getConfig,
   getConfigKey,
-  getEnvPath,
-  getEnvPathKey,
+  getConfig,
   setConfigValue,
+  getEnvPathKey,
+  getEnvPath,
   type GoEnvPath,
 } from "@/api/config";
-import type { AppStore } from "@mediago/common";
+import type { AppStore } from "@mediago/shared-common";
 
 export function useConfig() {
   const { data, isLoading, error, mutate } = useSWR(getConfigKey, getConfig);
 
-  const setConfigKey = async <K extends keyof AppStore>(
-    key: K,
-    value: AppStore[K],
-  ) => {
+  const setConfigKey = async (key: string, value: unknown) => {
     await setConfigValue(key, value);
-    await mutate();
+    mutate();
   };
 
   return {

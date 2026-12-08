@@ -2,7 +2,7 @@ import "vite/client";
 
 declare global {
   interface Window {
-    electron: import("@mediago/common").PlatformApi;
+    electron: import("@mediago/shared-common").PlatformApi;
     TDAPP?: {
       onEvent: (
         eventId: string,

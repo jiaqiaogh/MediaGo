@@ -1,204 +1,174 @@
 import {
   DownloadFilter,
   DownloadStatus,
-  type DownloadTaskResponse,
-  type UnifiedDownloadTask,
-} from "@mediago/common";
-import { useCallback, useMemo } from "react";
+  type DownloadCreatedEvent,
+  type DownloadEvent,
+  type DownloadFailedEvent,
+  type DownloadProgress,
+  type DownloadStoppedEvent,
+  type DownloadSuccessEvent,
+  type DownloadTask,
+} from "@mediago/shared-common";
+import { useCallback, useEffect, useMemo } from "react";
 import useSWR from "swr";
-import { getDockerTasks } from "@/api/docker-download-task";
+import { useShallow } from "zustand/react/shallow";
+import { downloadStoreSelector, useDownloadStore } from "@/store/download";
 import { getDownloadTasks as fetchDownloadTasks } from "@/api/download-task";
-import { useAppStore } from "@/store/app";
-import { useDockerDownloadStore } from "@/store/docker-downloads";
-import { useDownloadStore } from "@/store/download";
-import { useHomeStore } from "@/store/home";
+import { onDownloadEvent } from "@/api/events";
+import { homeSelector, useHomeStore } from "@/store/home";
 
-/** Extended unified task with real-time details. */
-export interface DownloadTaskDetails extends UnifiedDownloadTask {
+/**
+ * Extended Download Task with real-time details
+ */
+export interface DownloadTaskDetails extends DownloadTask {
   percent: string;
   speed: string;
-  recordingStartedAt?: string;
+  exists?: boolean;
+  file?: string;
 }
 
-function createdTimestamp(task: UnifiedDownloadTask): number {
-  if (!task.createdDate) return 0;
-  const value = new Date(task.createdDate).getTime();
-  return Number.isFinite(value) ? value : 0;
-}
-
-export function taskRefKey(task: Pick<UnifiedDownloadTask, "id" | "origin">) {
-  return `${task.origin}:${task.id}`;
-}
-
-export function mergeUnifiedTaskPage(
-  local: DownloadTaskResponse | undefined,
-  remote: DownloadTaskResponse | undefined,
-  page: number,
-  pageSize: number,
-  remoteOffline: boolean,
-  remoteLastSyncedAt?: string,
-): { list: UnifiedDownloadTask[]; total: number } {
-  const localTasks: UnifiedDownloadTask[] = (local?.list ?? []).map((task) =>
-    Object.assign({}, task, { origin: "local" as const }),
-  );
-  const remoteTasks: UnifiedDownloadTask[] = (remote?.list ?? []).map((task) =>
-    Object.assign({}, task, {
-      origin: "docker" as const,
-      remoteOffline,
-      remoteLastSyncedAt,
-    }),
-  );
-  const offset = Math.max(0, page - 1) * pageSize;
-  const combined = [...localTasks, ...remoteTasks];
-  /* oxlint-disable unicorn/no-array-sort -- This is a fresh merged array; ES2023 toSorted is outside the UI target. */
-  const list = combined
-    .sort(
-      (a, b) =>
-        createdTimestamp(b) - createdTimestamp(a) ||
-        taskRefKey(b).localeCompare(taskRefKey(a)),
-    )
-    .slice(offset, offset + pageSize);
-  /* oxlint-enable unicorn/no-array-sort */
-
-  return {
-    list,
-    total: (local?.total ?? 0) + (remote?.total ?? 0),
-  };
-}
+const isSuccessEvent = (obj: DownloadEvent): obj is DownloadSuccessEvent =>
+  obj.type === "success";
+const isFailedEvent = (obj: DownloadEvent): obj is DownloadFailedEvent =>
+  obj.type === "failed";
+const isStoppedEvent = (obj: DownloadEvent): obj is DownloadStoppedEvent =>
+  obj.type === "stopped";
+const isCreatedEvent = (obj: DownloadEvent): obj is DownloadCreatedEvent =>
+  obj.type === "created";
+const isProgressEvent = (
+  obj: DownloadEvent,
+): obj is DownloadEvent<DownloadProgress[]> => obj.type === "progress";
 
 export function useTasks(filter: DownloadFilter = DownloadFilter.list) {
-  const eventsMap = useDownloadStore((state) => state.eventsMap);
-  const enableDocker = useAppStore((state) => state.enableDocker);
-  const page = useHomeStore((state) => state.pages[filter]);
-  const pageSize = useHomeStore((state) => state.pageSize);
-  const setStorePage = useHomeStore((state) => state.setPage);
-  const setPageSize = useHomeStore((state) => state.setPageSize);
-  const snapshot = useDockerDownloadStore((state) => state.snapshots[filter]);
-  const replaceSnapshot = useDockerDownloadStore(
-    (state) => state.replaceSnapshot,
+  const { setEvents, eventsMap } = useDownloadStore(
+    useShallow(downloadStoreSelector),
   );
-  const setPage = useCallback(
-    (nextPage: number) => setStorePage(filter, nextPage),
-    [filter, setStorePage],
+  const { page, pageSize, setPage, setPageSize } = useHomeStore(
+    useShallow(homeSelector),
   );
-  const fetchSize = Math.max(1, page) * pageSize;
 
-  const {
-    data: localData,
-    error: localError,
-    isLoading: localLoading,
-    mutate: mutateLocal,
-  } = useSWR(
+  const { data, error, isLoading, mutate } = useSWR(
     {
-      key: "api/tasks/local",
-      args: { current: 1, pageSize: fetchSize, filter },
-    },
-    ({ args }) => fetchDownloadTasks(args),
-    { keepPreviousData: true },
-  );
-
-  const {
-    data: dockerData,
-    error: dockerError,
-    isLoading: dockerLoading,
-    mutate: mutateDocker,
-  } = useSWR(
-    enableDocker
-      ? {
-          key: "api/tasks/docker",
-          args: { current: 1, pageSize: fetchSize, filter },
-        }
-      : null,
-    ({ args }) => getDockerTasks(args),
-    {
-      keepPreviousData: true,
-      refreshWhenHidden: false,
-      refreshInterval: enableDocker
-        ? (latest) =>
-            Array.isArray(latest?.list) &&
-            latest.list.some(
-              (task) => task.status === DownloadStatus.Downloading,
-            )
-              ? 1_000
-              : 12_000
-        : 0,
-      onSuccess: (response) =>
-        replaceSnapshot(filter, response.list, response.total),
-    },
-  );
-
-  const dockerOffline = enableDocker && Boolean(dockerError);
-  const remoteData: DownloadTaskResponse | undefined = dockerOffline
-    ? {
-        list: snapshot.list.map((task) => ({
-          ...task,
-          createdDate: task.createdDate
-            ? new Date(task.createdDate)
-            : undefined,
-        })),
-        total: snapshot.total,
-      }
-    : dockerData;
-
-  const merged = useMemo(
-    () =>
-      mergeUnifiedTaskPage(
-        localData,
-        enableDocker ? remoteData : undefined,
-        page,
+      key: "api/tasks",
+      args: {
+        current: page,
         pageSize,
-        dockerOffline,
-        dockerOffline ? snapshot.syncedAt : undefined,
-      ),
-    [
-      dockerOffline,
-      enableDocker,
-      localData,
-      page,
-      pageSize,
-      remoteData,
-      snapshot.syncedAt,
-    ],
+        filter,
+      },
+    },
+    ({ args }) => {
+      return fetchDownloadTasks(args);
+    },
   );
 
-  const detail: DownloadTaskDetails[] = useMemo(
-    () =>
-      merged.list.map((item) => {
-        const eventItem =
-          item.origin === "local" ? eventsMap.get(String(item.id)) : undefined;
+  const detail: DownloadTaskDetails[] = useMemo(() => {
+    return (data?.list || []).map((item) => {
+      const evnetItem = eventsMap.get(String(item.id));
 
+      if (!evnetItem) {
         return {
           ...item,
-          percent: eventItem?.percent || "0",
-          speed: eventItem?.speed || "0 B/s",
-          isLive: item.isLive === true || eventItem?.isLive,
-          recordingStartedAt: eventItem?.startedAt,
+          percent: "0",
+          speed: "0 B/s",
         };
-      }),
-    [eventsMap, merged.list],
+      }
+
+      return {
+        ...item,
+        percent: evnetItem.percent || "0",
+        speed: evnetItem.speed || "0 B/s",
+      };
+    });
+  }, [data, eventsMap]);
+
+  const handleDownloadEvent = useCallback(
+    (_: unknown, eventData: DownloadEvent) => {
+      if (isSuccessEvent(eventData)) {
+        mutate();
+        return;
+      }
+
+      if (isFailedEvent(eventData)) {
+        mutate();
+        return;
+      }
+
+      if (isStoppedEvent(eventData)) {
+        mutate();
+        return;
+      }
+
+      // Tasks created externally (browser extension, Docker clients)
+      // arrive here — refetch so the new rows show up immediately
+      // without a manual refresh.
+      if (isCreatedEvent(eventData)) {
+        mutate();
+        return;
+      }
+
+      if (isProgressEvent(eventData)) {
+        const events = eventData.data.map((item) => ({
+          percent: item.percent,
+          speed: item.speed,
+          id: item.id,
+        }));
+        setEvents(events);
+
+        mutate(
+          (current) => {
+            if (!current) {
+              return current;
+            }
+
+            const progressMap = new Map(
+              eventData.data.map((item) => [item.id, item]),
+            );
+            let changed = false;
+            const nextList = current.list.map((item) => {
+              if (!progressMap.has(item.id)) {
+                return item;
+              }
+              if (item.status === DownloadStatus.Downloading) {
+                return item;
+              }
+              changed = true;
+              return {
+                ...item,
+                status: DownloadStatus.Downloading,
+              };
+            });
+
+            if (!changed) {
+              return current;
+            }
+
+            return {
+              ...current,
+              list: nextList,
+            };
+          },
+          { revalidate: false },
+        );
+      }
+    },
+    [mutate, setEvents],
   );
 
-  const mutate = useCallback(async () => {
-    const requests: Promise<unknown>[] = [mutateLocal()];
-    if (enableDocker) requests.push(mutateDocker());
-    await Promise.allSettled(requests);
-  }, [enableDocker, mutateDocker, mutateLocal]);
+  // Subscribe to Go SSE download events
+  useEffect(() => {
+    return onDownloadEvent(handleDownloadEvent);
+  }, [handleDownloadEvent]);
 
   return {
     data: detail,
-    total: merged.total,
-    isLoading:
-      localLoading ||
-      (enableDocker &&
-        dockerLoading &&
-        !dockerData &&
-        snapshot.list.length === 0),
-    error: localError,
-    dockerError,
-    dockerOffline,
-    dockerLastSyncedAt: dockerOffline ? snapshot.syncedAt : undefined,
+    total: data?.total || 0,
+    isLoading,
+    error,
     mutate,
-    pagination: { page, pageSize },
+    pagination: {
+      page,
+      pageSize,
+    },
     setPage,
     setPageSize,
   };

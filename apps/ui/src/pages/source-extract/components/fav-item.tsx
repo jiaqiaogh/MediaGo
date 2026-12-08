@@ -1,6 +1,7 @@
-import { Link as LinkIcon, X } from "lucide-react";
+import { LinkOutlined } from "@ant-design/icons";
+import { Avatar } from "antd";
 import { type ReactElement } from "react";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { CloseIcon } from "@/assets/svg";
 
 interface Props {
   onContextMenu?: () => void;
@@ -21,32 +22,33 @@ export function FavItem({
 }: Props) {
   return (
     <div
-      className="group relative flex min-h-28 w-28 cursor-pointer flex-col items-center justify-center gap-2 overflow-hidden rounded-md transition-colors hover:bg-surface-hover"
+      className="group relative flex min-h-28 w-28 cursor-pointer flex-col items-center justify-center gap-2 overflow-hidden"
       onContextMenu={onContextMenu}
       onClick={onClick}
     >
-      {onClose ? (
+      {onClose && (
         <div
-          className="absolute right-1 top-1 hidden size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground group-hover:flex"
+          className="absolute right-1 top-1 hidden group-hover:block"
           onClick={(e) => {
             e.stopPropagation();
             e.preventDefault();
             onClose();
           }}
         >
-          <X className="size-4 stroke-[1.75]" />
+          <CloseIcon width={15} height={15} />
         </div>
-      ) : null}
-      <div className="flex h-14 w-14 flex-row items-center justify-center rounded-md border bg-surface-subtle">
-        <Avatar className="size-9 rounded-md bg-transparent text-foreground">
-          <AvatarImage src={src} alt={title || ""} />
-          <AvatarFallback className="rounded-md bg-transparent text-foreground">
-            {icon ?? <LinkIcon className="size-5" />}
-          </AvatarFallback>
-        </Avatar>
+      )}
+      <div className="flex h-14 w-14 flex-row items-center justify-center rounded-lg bg-white dark:bg-[#27292F]">
+        <Avatar
+          size={35}
+          src={src}
+          shape="square"
+          icon={icon || <LinkOutlined size={35} />}
+          className="bg-white text-[#27292F] dark:bg-[#27292F] dark:text-white"
+        />
       </div>
       <div
-        className="w-full truncate text-center text-sm text-muted-foreground"
+        className="w-full truncate text-center text-sm text-[#636D7E]"
         title={title}
       >
         {title}

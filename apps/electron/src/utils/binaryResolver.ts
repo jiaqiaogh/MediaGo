@@ -15,47 +15,36 @@ function getMonorepoRoot(): string {
 }
 
 /**
- * Resolves the mediago-core binary path.
+ * Resolves the mediago-core binary and config.json paths.
  *
  * Development: apps/core/bin/mediago-core (compiled by `pnpm core:build`)
  * Production: extraResources/bin/mediago-core (copied by electron-builder)
  *
  * Override with MEDIAGO_CORE_BIN env var.
  */
-export function resolveCoreBinaries(): { coreBin: string } {
+export function resolveCoreBinaries(): {
+  coreBin: string;
+  coreConfig: string;
+} {
   if (process.env.MEDIAGO_CORE_BIN) {
-    return { coreBin: process.env.MEDIAGO_CORE_BIN };
+    const coreBin = process.env.MEDIAGO_CORE_BIN;
+    const coreConfig = path.resolve(path.dirname(coreBin), "config.json");
+    return { coreBin, coreConfig };
   }
 
   if (isDev) {
     const coreDir = path.join(getMonorepoRoot(), "apps", "core");
     return {
       coreBin: path.join(coreDir, "bin", `mediago-core${ext}`),
+      coreConfig: path.join(coreDir, "configs", "config.json"),
     };
   }
 
   // Production: extraResources
   return {
     coreBin: path.join(process.resourcesPath, "bin", `mediago-core${ext}`),
+    coreConfig: path.join(process.resourcesPath, "bin", "config.json"),
   };
-}
-
-/**
- * Resolves the bundled user-facing MediaGo CLI.
- *
- * Development: apps/core/bin/mediago
- * Production: extraResources/bin/mediago
- */
-export function resolveCLIBinary(): string {
-  if (process.env.MEDIAGO_CLI_BIN) {
-    return process.env.MEDIAGO_CLI_BIN;
-  }
-
-  if (isDev) {
-    return path.join(getMonorepoRoot(), "apps", "core", "bin", `mediago${ext}`);
-  }
-
-  return path.join(process.resourcesPath, "bin", `mediago${ext}`);
 }
 
 /**
@@ -82,12 +71,37 @@ export function resolveDepsBinaries(): { depsDir: string } {
 }
 
 /**
+ * Resolves the mediago-player binary path.
+ *
+ * Development: apps/player/dist/mediago-player (compiled by `pnpm player:build`)
+ * Production: extraResources/bin/mediago-player
+ *
+ * Override with MEDIAGO_PLAYER_BIN env var.
+ */
+export function resolvePlayerBinary(): { playerBin: string } {
+  if (process.env.MEDIAGO_PLAYER_BIN) {
+    return { playerBin: process.env.MEDIAGO_PLAYER_BIN };
+  }
+
+  if (isDev) {
+    const playerDir = path.join(getMonorepoRoot(), "apps", "player");
+    return {
+      playerBin: path.join(playerDir, "dist", `mediago-player${ext}`),
+    };
+  }
+
+  return {
+    playerBin: path.join(process.resourcesPath, "bin", `mediago-player${ext}`),
+  };
+}
+
+/**
  * Resolves the bundled browser-extension directory.
  *
  * Development: packages/mediago-extension/dist (produced by
  *   `pnpm -F @mediago/extension build`)
  * Production: extraResources/extension (copied by electron-builder
- *   via the tooling Electron build module's `extraResources` declaration)
+ *   via the scripts/build.ts `extraResources` declaration)
  *
  * Override with MEDIAGO_EXTENSION_DIR env var.
  *

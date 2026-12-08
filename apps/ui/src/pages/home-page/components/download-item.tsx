@@ -1,38 +1,30 @@
 import {
+  FileTextOutlined,
+  PauseCircleOutlined,
+  PlayCircleOutlined,
+} from "@ant-design/icons";
+import {
   DownloadProgress,
   DownloadStatus,
+  type DownloadTask,
   type DownloadTaskWithFile,
-} from "@mediago/common";
+} from "@mediago/shared-common";
 import { useMemoizedFn } from "ahooks";
-import {
-  CircleArrowDown,
-  CirclePause,
-  CirclePlay,
-  CircleX,
-  Download,
-  Pause,
-  Pencil,
-  Network,
-  Square,
-  SquareTerminal,
-} from "lucide-react";
-import { memo, type ReactNode, useEffect, useMemo, useState } from "react";
+import { Progress } from "antd";
+import { memo, type ReactNode, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { toast } from "@/components/ui/toast";
 import { useShallow } from "zustand/react/shallow";
-import { DownloadTag } from "@/components/download-tag";
-import { DockerIcon } from "@/components/docker-icon";
-import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import selectedBg from "@/assets/images/select-item-bg.png";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Progress } from "@/components/ui/progress";
+  DownloadIcon,
+  DownloadListIcon,
+  EditIcon,
+  FailedIcon,
+  PauseIcon,
+} from "@/assets/svg";
+import { DownloadTag } from "@/components/download-tag";
+import { IconButton } from "@/components/icon-button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   CONTINUE_DOWNLOAD,
   DOWNLOAD_NOW,
@@ -42,56 +34,36 @@ import {
 } from "@/const";
 import type { DownloadTaskDetails } from "@/hooks/use-tasks";
 import { appStoreSelector, useAppStore } from "@/store/app";
-import {
-  formatDownloadSpeed,
-  formatRecordingDuration,
-  formatRecordingStartTime,
-} from "@/store/download-progress";
-import { cn, formatRelativeTime, fromatDateTime, isWeb, tdApp } from "@/utils";
-import { TaskActionsMenu } from "./task-actions-menu";
+import { cn, fromatDateTime, tdApp } from "@/utils";
 import { TerminalDialog } from "./terminal-dialog";
 import { usePlatform } from "@/hooks/use-platform";
 import { useEnvPath } from "@/hooks/use-config";
 
 interface Props {
   task: DownloadTaskDetails;
-  onSelectChange: (task: DownloadTaskDetails) => void;
-  onSelect: (task: DownloadTaskDetails) => void;
+  onSelectChange: (id: number) => void;
   selected: boolean;
-  onStartDownload: (task: DownloadTaskDetails) => void;
-  onStopDownload: (task: DownloadTaskDetails) => Promise<void> | void;
-  onContextMenu: (task: DownloadTaskDetails) => void;
-  onDelete: (task: DownloadTaskDetails) => void;
-  onRefresh: () => void;
+  onStartDownload: (id: number) => void;
+  onStopDownload: (taskId: number) => void;
+  onContextMenu: (taskId: number) => void;
   progress?: DownloadProgress;
-  onShowEditForm?: (value: DownloadTaskDetails) => void;
+  onShowEditForm?: (value: DownloadTask) => void;
   downloadStatus?: DownloadStatus;
 }
 
 export const DownloadTaskItem = memo(function DownloadTaskItem({
   task,
   onSelectChange,
-  onSelect,
   selected,
   onStartDownload,
   onStopDownload,
   onContextMenu,
-  onDelete,
-  onRefresh,
   onShowEditForm,
 }: Props) {
   const appStore = useAppStore(useShallow(appStoreSelector));
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const { shell } = usePlatform();
   const { envPath } = useEnvPath();
-  const [stopRecordingOpen, setStopRecordingOpen] = useState(false);
-  const [isStoppingRecording, setIsStoppingRecording] = useState(false);
-
-  useEffect(() => {
-    if (task.status !== DownloadStatus.Downloading) {
-      setIsStoppingRecording(false);
-    }
-  }, [task.status]);
 
   // Handlers
   const handlePlay = useMemoizedFn(() => {
@@ -102,79 +74,41 @@ export const DownloadTaskItem = memo(function DownloadTaskItem({
   });
 
   const startWithEvent = useMemoizedFn((eventName: string) => {
-    if (task.remoteOffline) return;
-    onStartDownload(task);
+    onStartDownload(task.id);
     tdApp.onEvent(eventName);
   });
 
-  const stopTask = useMemoizedFn(async () => {
-    try {
-      if (task.remoteOffline) return;
-      await onStopDownload(task);
-      tdApp.onEvent(STOP_DOWNLOAD);
-    } catch {
-      setIsStoppingRecording(false);
-      toast.add({
-        title: task.isLive ? t("endRecordingFailed") : t("stopDownloadFailed"),
-        type: "error",
-      });
-    }
-  });
-
-  const requestStop = useMemoizedFn(() => {
-    if (task.isLive) {
-      setStopRecordingOpen(true);
-      return;
-    }
-    void stopTask();
-  });
-
-  const confirmStopRecording = useMemoizedFn(() => {
-    setStopRecordingOpen(false);
-    setIsStoppingRecording(true);
-    void stopTask();
+  const handleStop = useMemoizedFn(() => {
+    onStopDownload(task.id);
+    tdApp.onEvent(STOP_DOWNLOAD);
   });
 
   // Action buttons by status (consolidated for clarity)
   const actionButtons = useMemo<ReactNode[]>(() => {
     const buttons: ReactNode[] = [];
 
-    const terminalBtn =
-      appStore.showTerminal && !task.remoteOffline ? (
-        <TerminalDialog
-          key="terminal"
-          trigger={
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              className="text-muted-foreground hover:text-foreground"
-              title={t("terminal")}
-              aria-label={t("terminal")}
-            >
-              <SquareTerminal className="size-[19px]" />
-            </Button>
-          }
-          title={task.name}
-          id={task.id}
-          origin={task.origin}
-        />
-      ) : null;
+    const terminalBtn = appStore.showTerminal ? (
+      <TerminalDialog
+        key="terminal"
+        trigger={
+          <IconButton
+            key="terminal"
+            title={t("terminal")}
+            icon={<FileTextOutlined />}
+          />
+        }
+        title={task.name}
+        id={task.id}
+      />
+    ) : null;
 
     const editBtn = (
-      <Button
+      <IconButton
         key="edit"
-        type="button"
-        variant="ghost"
-        size="icon"
-        className="text-muted-foreground hover:text-foreground"
         title={t("edit")}
-        aria-label={t("edit")}
+        icon={<EditIcon />}
         onClick={() => onShowEditForm?.(task)}
-        disabled={task.remoteOffline}
-      >
-        <Pencil className="size-[17px]" />
-      </Button>
+      />
     );
 
     switch (task.status) {
@@ -182,74 +116,35 @@ export const DownloadTaskItem = memo(function DownloadTaskItem({
         if (terminalBtn) buttons.push(terminalBtn);
         buttons.push(editBtn);
         buttons.push(
-          <Button
+          <IconButton
             key="download"
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="text-muted-foreground hover:text-foreground"
+            icon={<DownloadListIcon />}
             title={t("download")}
-            aria-label={t("download")}
             onClick={() => startWithEvent(DOWNLOAD_NOW)}
-            disabled={task.remoteOffline}
-          >
-            <CircleArrowDown className="size-4" />
-          </Button>,
+          />,
         );
         break;
       case DownloadStatus.Downloading:
         if (terminalBtn) buttons.push(terminalBtn);
         buttons.push(
-          <Button
+          <IconButton
             key="stop"
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="text-muted-foreground hover:text-foreground"
-            title={
-              task.isLive
-                ? isStoppingRecording
-                  ? t("endingRecording")
-                  : t("endRecording")
-                : t("pause")
-            }
-            aria-label={
-              task.isLive
-                ? isStoppingRecording
-                  ? t("endingRecording")
-                  : t("endRecording")
-                : t("pause")
-            }
-            disabled={
-              task.remoteOffline || (task.isLive && isStoppingRecording)
-            }
-            onClick={requestStop}
-          >
-            {task.isLive ? (
-              <Square className="size-4" />
-            ) : (
-              <CirclePause className="size-4" />
-            )}
-          </Button>,
+            title={t("pause")}
+            icon={<PauseCircleOutlined />}
+            onClick={handleStop}
+          />,
         );
         break;
       case DownloadStatus.Failed:
         if (terminalBtn) buttons.push(terminalBtn);
         buttons.push(editBtn);
         buttons.push(
-          <Button
+          <IconButton
             key="redownload"
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="text-muted-foreground hover:text-foreground"
             title={t("redownload")}
-            aria-label={t("redownload")}
+            icon={<DownloadListIcon />}
             onClick={() => startWithEvent(RESTART_DOWNLOAD)}
-            disabled={task.remoteOffline}
-          >
-            <CircleArrowDown className="size-4" />
-          </Button>,
+          />,
         );
         break;
       case DownloadStatus.Pending:
@@ -259,39 +154,24 @@ export const DownloadTaskItem = memo(function DownloadTaskItem({
         if (terminalBtn) buttons.push(terminalBtn);
         buttons.push(editBtn);
         buttons.push(
-          <Button
+          <IconButton
             key="restart"
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="text-muted-foreground hover:text-foreground"
-            title={task.isLive ? t("recordAgain") : t("continueDownload")}
-            aria-label={task.isLive ? t("recordAgain") : t("continueDownload")}
-            onClick={() =>
-              startWithEvent(task.isLive ? RESTART_DOWNLOAD : CONTINUE_DOWNLOAD)
-            }
-            disabled={task.remoteOffline}
-          >
-            <CircleArrowDown className="size-4" />
-          </Button>,
+            icon={<DownloadListIcon />}
+            title={t("continueDownload")}
+            onClick={() => startWithEvent(CONTINUE_DOWNLOAD)}
+          />,
         );
         break;
       default:
         // Success
         buttons.push(
-          <Button
+          <IconButton
             key="play"
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="text-muted-foreground hover:text-foreground"
+            icon={<PlayCircleOutlined />}
             title={t("playVideo")}
-            aria-label={t("playVideo")}
-            disabled={task.origin === "docker" || !task.exists}
+            disabled={!task.exists}
             onClick={handlePlay}
-          >
-            <CirclePlay className="size-4" />
-          </Button>,
+          />,
         );
         break;
     }
@@ -300,60 +180,32 @@ export const DownloadTaskItem = memo(function DownloadTaskItem({
   }, [
     appStore.showTerminal,
     handlePlay,
-    isStoppingRecording,
-    requestStop,
+    handleStop,
     task,
     onShowEditForm,
     startWithEvent,
     t,
   ]);
 
-  const renderTitle = useMemoizedFn((item: DownloadTaskWithFile): ReactNode => {
+  const renderTitle = useMemoizedFn((task: DownloadTaskWithFile): ReactNode => {
     return (
       <div
-        className={cn("truncate text-sm text-foreground", {
-          "text-brand": selected,
+        className={cn("truncate text-sm dark:text-[#B4B4B4]", {
+          "text-[#127af3]": selected,
         })}
-        title={item.name}
+        title={task.name}
       >
-        {item.folder ? `${item.folder}/` : item.folder}
-        {item.name}
+        {task.folder ? `${task.folder}/` : task.folder}
+        {task.name}
       </div>
     );
   });
 
   const tags = useMemo<ReactNode[]>(() => {
     const list: ReactNode[] = [];
-    if (
-      !isWeb &&
-      task.origin !== "docker" &&
-      task.proxyMode &&
-      task.proxyMode !== "inherit"
-    )
-      list.push(
-        <DownloadTag
-          key="proxy"
-          icon={<Network />}
-          text={
-            task.proxyMode === "custom"
-              ? t("taskProxyCustom")
-              : t("taskProxyDirect")
-          }
-          variant="muted"
-        />,
-      );
     if (task.isLive)
       list.push(
-        <DownloadTag key="live" text={t("liveResource")} variant="info" />,
-      );
-    if (task.origin === "docker")
-      list.push(
-        <DownloadTag
-          key="docker"
-          icon={<DockerIcon />}
-          text={task.remoteOffline ? t("dockerOffline") : t("dockerSource")}
-          variant={task.remoteOffline ? "muted" : "info"}
-        />,
+        <DownloadTag key="live" text={t("liveResource")} color="#9abbe2" />,
       );
 
     switch (task.status) {
@@ -361,15 +213,9 @@ export const DownloadTaskItem = memo(function DownloadTaskItem({
         list.push(
           <DownloadTag
             key="downloading"
-            icon={<Download />}
-            text={
-              task.isLive && isStoppingRecording
-                ? t("endingRecording")
-                : task.isLive
-                  ? t("recording")
-                  : t("downloading")
-            }
-            variant="brand"
+            icon={<DownloadIcon fill="#fff" width={14} height={14} />}
+            text={t("downloading")}
+            color="#127af3"
           />,
         );
         break;
@@ -378,7 +224,7 @@ export const DownloadTaskItem = memo(function DownloadTaskItem({
           <DownloadTag
             key="success"
             text={t("downloadSuccess")}
-            variant="success"
+            color="#09ce87"
           />,
         );
         if (!task.exists) {
@@ -386,270 +232,119 @@ export const DownloadTaskItem = memo(function DownloadTaskItem({
             <DownloadTag
               key="notExists"
               text={t("fileNotExist")}
-              variant="muted"
-            />,
-          );
-        }
-        if ((task.files?.length ?? 0) > 1) {
-          list.push(
-            <DownloadTag
-              key="artifacts"
-              text={t("outputFiles", { count: task.files?.length })}
-              variant="info"
+              color="#9abbe2"
             />,
           );
         }
         break;
       case DownloadStatus.Failed:
         list.push(
-          task.remoteOffline ? (
-            <DownloadTag
-              key="failed"
-              icon={<CircleX />}
-              text={t("downloadFailed")}
-              variant="destructive"
-            />
-          ) : (
-            <TerminalDialog
-              key="failed"
-              trigger={
-                <DownloadTag
-                  icon={<CircleX />}
-                  text={t("downloadFailed")}
-                  variant="destructive"
-                  className="cursor-pointer"
-                />
-              }
-              title={task.name}
-              id={task.id}
-              origin={task.origin}
-            />
-          ),
+          <TerminalDialog
+            key="failed"
+            trigger={
+              <DownloadTag
+                icon={<FailedIcon />}
+                text={t("downloadFailed")}
+                color="#ff7373"
+                className="cursor-pointer"
+              />
+            }
+            title={task.name}
+            id={task.id}
+          />,
         );
         break;
       case DownloadStatus.Stopped:
         list.push(
           <DownloadTag
             key="pause"
-            icon={task.isLive ? <Square /> : <Pause />}
-            text={task.isLive ? t("recordingStopped") : t("downloadPause")}
-            variant="muted"
+            icon={<PauseIcon />}
+            text={t("downloadPause")}
+            color="#9abbe2"
           />,
         );
         break;
     }
     return list;
-  }, [isStoppingRecording, task, t]);
+  }, [task, t]);
 
   const renderDescription = useMemoizedFn(
-    (item: DownloadTaskDetails): ReactNode => {
-      if (item.isLive && item.status === DownloadStatus.Downloading) {
-        const recordingDuration = formatRecordingDuration(
-          item.recordingStartedAt,
-        );
-        const recordingStartTime = formatRecordingStartTime(
-          item.recordingStartedAt,
-          i18n.resolvedLanguage ?? i18n.language,
-        );
-        return (
-          <div className="flex flex-wrap items-center gap-2 text-xs text-foreground-secondary">
-            {recordingDuration && recordingStartTime ? (
-              <>
-                <span className="shrink-0 tabular-nums">
-                  {t("recordedDuration")} {recordingDuration}
-                </span>
-                <span className="text-border-strong" aria-hidden="true">
-                  ·
-                </span>
-                <span className="shrink-0 tabular-nums">
-                  {t("recordingStartedAt")} {recordingStartTime}
-                </span>
-                <span className="text-border-strong" aria-hidden="true">
-                  ·
-                </span>
-              </>
-            ) : null}
-            <span className="shrink-0 tabular-nums">
-              {formatDownloadSpeed(item.speed)}
-            </span>
-          </div>
-        );
-      }
-
-      if (item.percent && item.status === DownloadStatus.Downloading) {
-        const val = Math.round(Number(item.percent));
+    (task: DownloadTaskDetails): ReactNode => {
+      if (task.percent && task.status === DownloadStatus.Downloading) {
+        const val = Math.round(Number(task.percent));
 
         return (
-          <div className="flex flex-row items-center gap-2 text-xs text-foreground-secondary">
-            <Progress value={val} className="rounded-none" />
+          <div className="flex flex-row items-center gap-2 text-xs text-[rgba(0,0,0,0.88)] dark:text-[rgba(255,255,255,0.85)]">
+            <Progress percent={val} strokeLinecap="butt" showInfo={false} />
             <div className="min-w-5 shrink-0">{val}%</div>
-            <div className="min-w-20 shrink-0">{item.speed}</div>
+            <div className="min-w-20 shrink-0">{task.speed}</div>
           </div>
         );
       }
-      const exactCreatedTime = fromatDateTime(item.createdDate);
-      const createdDate = item.createdDate ? new Date(item.createdDate) : null;
-      const createdDateTime =
-        createdDate && Number.isFinite(createdDate.getTime())
-          ? createdDate.toISOString()
-          : undefined;
-      const relativeCreatedTime = formatRelativeTime(
-        item.createdDate,
-        i18n.resolvedLanguage ?? i18n.language,
-      );
-      const displayedCreatedTime = relativeCreatedTime || exactCreatedTime;
-
       return (
-        <div className="relative flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
-          <div className="min-w-0 shrink truncate" title={item.url}>
-            {item.url}
+        <div
+          className="relative flex flex-col gap-1 text-xs text-[#B3B3B3] dark:text-[#515257]"
+          title={task.url}
+        >
+          <div className="truncate">{task.url}</div>
+          <div className="truncate">
+            {t("createdAt")} {fromatDateTime(task.createdDate)}
           </div>
-          {item.remoteOffline && item.remoteLastSyncedAt ? (
-            <>
-              <span className="shrink-0 text-border-strong" aria-hidden="true">
-                ·
-              </span>
-              <span className="shrink-0 whitespace-nowrap">
-                {t("dockerLastSynced", {
-                  time: fromatDateTime(item.remoteLastSyncedAt),
-                })}
-              </span>
-            </>
-          ) : null}
-          {displayedCreatedTime ? (
-            <>
-              <span className="shrink-0 text-border-strong" aria-hidden="true">
-                ·
-              </span>
-              <time
-                className="shrink-0 whitespace-nowrap"
-                dateTime={createdDateTime}
-                title={`${t("createdAt")} ${exactCreatedTime}`}
-              >
-                {t("createdAt")} {displayedCreatedTime}
-              </time>
-            </>
-          ) : null}
-          {item.status === DownloadStatus.Failed && !item.remoteOffline ? (
-            <>
-              <span className="shrink-0 text-border-strong" aria-hidden="true">
-                ·
-              </span>
-              <TerminalDialog
-                trigger={
-                  <button
-                    type="button"
-                    className="shrink-0 cursor-pointer whitespace-nowrap text-destructive underline-offset-2 hover:underline"
-                  >
-                    {t("viewFailureReason")}
-                  </button>
-                }
-                title={item.name}
-                id={item.id}
-                origin={item.origin}
-              />
-            </>
-          ) : null}
+          {task.status === DownloadStatus.Failed && (
+            <TerminalDialog
+              asChild
+              trigger={
+                <div className="cursor-pointer truncate text-[#ff7373] dark:text-[rgba(255,115,115,0.6)]">
+                  {t("failReason")}: ...
+                </div>
+              }
+              title={task.name}
+              id={task.id}
+            />
+          )}
         </div>
       );
     },
   );
 
   return (
-    <>
-      <div
-        role="article"
-        aria-label={task.name}
-        className={cn(
-          "relative flex flex-row gap-3 border-b px-3 py-3 transition-colors last:border-b-0 hover:bg-surface-hover",
-          {
-            "bg-surface-selected hover:bg-surface-selected": selected,
-            "opacity-70":
-              task.status === DownloadStatus.Success && !task.exists,
-            "border-l-2 border-l-sky-500/50 bg-sky-500/[0.03]":
-              task.origin === "docker" && !task.remoteOffline,
-            "cursor-not-allowed border-l-2 border-l-muted-foreground/30 bg-muted/30 opacity-60 hover:bg-muted/30":
-              task.origin === "docker" && task.remoteOffline,
-          },
+    <div
+      className={cn(
+        "relative flex flex-row gap-3 rounded-lg bg-[#FAFCFF] px-3 pb-3.5 pt-2 dark:bg-[#27292F]",
+        {
+          "bg-linear-to-r from-[#D0E8FF] to-[#F2F7FF] dark:from-[#27292F] dark:to-[#00244E]":
+            selected,
+          "opacity-70": task.status === DownloadStatus.Success && !task.exists,
+        },
+      )}
+      onClick={(event) => {
+        if ((event.target as Element).closest("button, input, a, [role=checkbox], [role=button]")) return;
+        onSelectChange(task.id);
+      }}
+      onContextMenu={() => onContextMenu(task.id)}
+    >
+      <Checkbox
+        className="mt-2"
+        checked={selected}
+        onCheckedChange={() => onSelectChange(task.id)}
+      />
+      <div className={cn("flex flex-1 flex-col gap-1 overflow-hidden")}>
+        {selected && (
+          <img
+            alt=""
+            src={selectedBg}
+            className="absolute bottom-0 right-[126px] top-0 block h-full select-none"
+          />
         )}
-        onContextMenu={
-          isWeb || task.remoteOffline
-            ? undefined
-            : (event) => {
-                event.preventDefault();
-                void onContextMenu(task);
-              }
-        }
-      >
-        <Checkbox
-          className="mt-2"
-          checked={selected}
-          disabled={task.remoteOffline}
-          onCheckedChange={() => onSelectChange(task)}
-        />
-        <div className={cn("flex flex-1 flex-col gap-1 overflow-hidden")}>
-          <div className="relative flex flex-row items-center gap-2">
-            {renderTitle(task)}
-            <div className="flex shrink-0 grow flex-row gap-2">{tags}</div>
-            <div
-              className={cn(
-                "flex flex-row items-center gap-1",
-                isWeb && "hidden",
-              )}
-            >
-              {actionButtons}
-            </div>
-            {isWeb ? (
-              <TaskActionsMenu
-                task={task}
-                disabled={task.remoteOffline}
-                disablePlay={task.origin === "docker"}
-                onSelect={() => onSelect(task)}
-                onStart={() =>
-                  startWithEvent(
-                    task.status === DownloadStatus.Failed
-                      ? RESTART_DOWNLOAD
-                      : task.status === DownloadStatus.Stopped
-                        ? task.isLive
-                          ? RESTART_DOWNLOAD
-                          : CONTINUE_DOWNLOAD
-                        : DOWNLOAD_NOW,
-                  )
-                }
-                isStoppingRecording={isStoppingRecording}
-                onStop={requestStop}
-                onPlay={handlePlay}
-                onEdit={() => onShowEditForm?.(task)}
-                onRefresh={onRefresh}
-                onDelete={() => onDelete(task)}
-              />
-            ) : null}
+        <div className="relative flex flex-row items-center gap-2">
+          {renderTitle(task)}
+          <div className="flex shrink-0 grow flex-row gap-2">{tags}</div>
+          <div onClick={event => event.stopPropagation()} className="flex flex-row items-center gap-3 rounded-md bg-[#eff4fa] px-1.5 py-1.5 dark:bg-[#3B3F48]">
+            {actionButtons}
           </div>
-          {renderDescription(task)}
         </div>
+        {renderDescription(task)}
       </div>
-      <Dialog open={stopRecordingOpen} onOpenChange={setStopRecordingOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{t("endLiveRecordingTitle")}</DialogTitle>
-            <DialogDescription>
-              {t("endLiveRecordingDescription")}
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setStopRecordingOpen(false)}
-            >
-              {t("continueRecording")}
-            </Button>
-            <Button type="button" onClick={confirmStopRecording}>
-              {t("endAndSaveRecording")}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </>
+    </div>
   );
 });
