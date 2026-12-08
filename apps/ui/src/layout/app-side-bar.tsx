@@ -24,7 +24,6 @@ import {
   useAppStore,
 } from "@/store/app";
 import { downloadStoreSelector, useDownloadStore } from "@/store/download";
-import { updateSelector, useSessionStore } from "@/store/session";
 import { cn, isWeb } from "@/utils";
 import { usePlatform } from "@/hooks/use-platform";
 
@@ -97,7 +96,6 @@ export function AppSideBar({ className }: Props) {
   );
   const appStore = useAppStore(useShallow(appStoreSelector));
   const { setAppStore } = useAppStore(useShallow(setAppStoreSelector));
-  const { updateAvailable } = useSessionStore(useShallow(updateSelector));
 
   const activeKey = useMemo(
     () => processLocation(location.pathname),
@@ -210,19 +208,9 @@ export function AppSideBar({ className }: Props) {
             icon={<SettingsIcon />}
           >
             <span>{t("setting")}</span>
-            {updateAvailable && <Badge dot color="#22c55e" offset={[-13, -3]} />}
           </AppMenuItem>
         ),
         key: "settings",
-      },
-      {
-        label: (
-          <AppMenuItem link="/settings?checkUpdate=1" activeKey={activeKey}>
-            <span>{t("checkUpdate")}</span>
-            {updateAvailable && <Badge dot color="#22c55e" />}
-          </AppMenuItem>
-        ),
-        key: "update",
       },
     ];
   }, [
@@ -231,15 +219,12 @@ export function AppSideBar({ className }: Props) {
     handleExternalLink,
     location.pathname,
     t,
-    updateAvailable,
     handleClearCount,
   ]);
 
   const finalItems = useMemo(() => {
     return items1.filter((i) =>
-      isWeb
-        ? i.key !== "source" && i.key !== "converter" && i.key !== "update"
-        : true,
+      isWeb ? i.key !== "source" && i.key !== "converter" : true,
     );
   }, [items1]);
 

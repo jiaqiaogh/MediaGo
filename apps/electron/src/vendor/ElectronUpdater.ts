@@ -27,7 +27,7 @@ export default class UpdateService {
       const executable = process.env.PORTABLE_EXECUTABLE_FILE;
       if (process.arch === "x64" && executable) {
         this.portable = new PortableWindowsUpdater(app.getVersion(), executable);
-        const check = () => this.manualUpdate().catch((error) => {
+        const check = () => this.checkPortable(true).catch((error) => {
           this.logger.error("Check for MediaGo updates failed", error);
         });
         setTimeout(check, 5_000).unref();
@@ -98,10 +98,17 @@ export default class UpdateService {
       await autoUpdater.checkForUpdates();
       return;
     }
+    await this.checkPortable(false);
+  }
+
+  private async checkPortable(background: boolean) {
     if (!this.portable) throw new Error("MediaGo online updates require the Windows x64 portable edition.");
-    this.mainWindow.send("update:checking");
+    if (!background) this.mainWindow.send("update:checking");
     const available = await this.portable.check();
     this.mainWindow.send(available ? "update:available" : "update:notAvailable");
+    if (background && available) {
+      this.mainWindow.send("update:offer", this.portable.availableVersion);
+    }
   }
 
   async startDownload() {

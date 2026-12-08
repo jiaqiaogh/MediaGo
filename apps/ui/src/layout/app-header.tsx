@@ -1,22 +1,17 @@
-import { useMemoizedFn } from "ahooks";
+import { Badge } from "antd";
 import { useTranslation } from "react-i18next";
-import { HelpIcon } from "@/assets/svg";
-import { cn } from "@/utils";
+import { Link } from "react-router-dom";
+import { useSessionStore } from "@/store/session";
+import { cn, isWeb } from "@/utils";
 import LogoImg from "../assets/images/logo.png";
-import { usePlatform } from "@/hooks/use-platform";
 
 interface Props {
   className?: string;
 }
 
 export function AppHeader({ className }: Props) {
-  const { shell } = usePlatform();
   const { t } = useTranslation();
-
-  const openHelpUrl = useMemoizedFn(() => {
-    const url = "https://downloader.caorushizi.cn/guides.html?form=client";
-    shell.open(url);
-  });
+  const updateAvailable = useSessionStore((state) => state.updateAvailable);
 
   return (
     <div
@@ -36,19 +31,17 @@ export function AppHeader({ className }: Props) {
           <div className="absolute bottom-0 h-[2px] w-[45px] bg-[#127AF3]" />
         </div>
       </div>
-      {/* help */}
-      <div className="flex flex-row items-center gap-3 pr-3">
-        <button
-          type="button"
-          className="flex flex-row items-center gap-2 cursor-pointer"
-          onClick={openHelpUrl}
-        >
-          <HelpIcon height={18} width={18} />
-          <span className="text-sm text-[#137BF4] dark:text-white">
-            {t("help")}
-          </span>
-        </button>
-      </div>
+      {!isWeb && (
+        <div className="flex flex-row items-center pr-3">
+          <Link
+            to="/settings?checkUpdate=1"
+            className="flex flex-row items-center gap-2 text-sm text-[#137BF4] dark:text-white"
+          >
+            {t("checkUpdate")}
+            {updateAvailable && <Badge dot color="#22c55e" />}
+          </Link>
+        </div>
+      )}
     </div>
   );
 }

@@ -100,7 +100,7 @@ try {
 `;
 
 export default class PortableWindowsUpdater {
-  private available: ReleaseAsset | undefined;
+  private available: (ReleaseAsset & { tag: string }) | undefined;
   private staged: string | undefined;
   private downloading: Promise<void> | undefined;
   private checking: Promise<boolean> | undefined;
@@ -111,6 +111,10 @@ export default class PortableWindowsUpdater {
     private readonly currentVersion: string,
     private readonly executable: string,
   ) {}
+
+  get availableVersion(): string | undefined {
+    return this.available?.tag;
+  }
 
   check(): Promise<boolean> {
     if (this.checking) return this.checking;
@@ -133,7 +137,7 @@ export default class PortableWindowsUpdater {
     if (!response.ok) throw new Error(`GitHub returned HTTP ${response.status}.`);
     const releases = await response.json() as Release[];
     let best = current;
-    let available: ReleaseAsset | undefined;
+    let available: typeof this.available;
     for (const release of releases) {
       const version = versionParts(release.tag_name);
       if (release.draft || release.target_commitish !== downloadBranch ||
@@ -145,7 +149,7 @@ export default class PortableWindowsUpdater {
           !/^sha256:[0-9a-f]{64}$/i.test(asset.digest ?? "") ||
           !Number.isSafeInteger(asset.size) || asset.size <= 0 || asset.size > maximumBytes) continue;
 
-      available = asset;
+      available = { ...asset, tag: release.tag_name };
       best = version;
     }
     this.available = available;

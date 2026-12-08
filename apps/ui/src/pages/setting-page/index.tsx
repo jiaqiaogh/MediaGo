@@ -202,12 +202,18 @@ const SettingPage: React.FC = () => {
 
   useEffect(() => {
     const params = new URLSearchParams(location.search);
-    if (isWeb || params.get("checkUpdate") !== "1") return;
+    const download = params.get("checkUpdate") === "download";
+    if (isWeb || (!download && params.get("checkUpdate") !== "1")) return;
 
     params.delete("checkUpdate");
     navigate({ search: params.toString() }, { replace: true });
-    void handleCheckUpdate();
-  }, [location.search, navigate, handleCheckUpdate]);
+    if (download) {
+      setOpenUpdateModal(true);
+      void handleUpdate();
+    } else {
+      void handleCheckUpdate();
+    }
+  }, [location.search, navigate, handleCheckUpdate, handleUpdate]);
 
   useEffect(() => {
     const onDownloadProgress = (
@@ -299,7 +305,7 @@ const SettingPage: React.FC = () => {
               <Form.Item
                 hidden={isWeb}
                 label={t("autoUpgrade")}
-                tooltip={t("autoUpgradeTooltip")}
+                tooltip={t("updatePromptTooltip")}
                 name="autoUpgrade"
               >
                 <Switch />
