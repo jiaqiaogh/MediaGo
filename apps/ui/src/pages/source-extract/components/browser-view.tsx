@@ -29,7 +29,7 @@ export function BrowserView() {
   const { addSource } = useBrowserStore(useShallow(setBrowserSelector));
   const { t } = useTranslation();
   const { message } = App.useApp();
-  const [autoDownload, setAutoDownload] = useState(false);
+  const [showBatch, setShowBatch] = useState(false);
   const [template, setTemplate] = useState("");
   const [first, setFirst] = useState(1);
   const [last, setLast] = useState(40);
@@ -126,7 +126,6 @@ export function BrowserView() {
   const onSourceDetected = useMemoizedFn((...args: unknown[]) => {
     const item = args[1] as SourceData;
     addSource(item);
-    if (autoDownload && !active.current) void submitSource(item);
   });
 
   useEffect(() => {
@@ -172,15 +171,9 @@ export function BrowserView() {
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
       <div className="flex items-center gap-3 p-2">
-        <Switch checked={autoDownload} onChange={(checked) => {
-          setAutoDownload(checked);
-          if (checked) for (const item of sources) void submitSource(item);
-        }} />
-        <span>嗅探后自动下载</span>
-        <Button size="sm" disabled={!sources.length} onClick={async () => {
-          for (const item of sources) await submitSource(item, true);
-        }}>下载全部已识别资源</Button>
+        <Button size="sm" onClick={() => setShowBatch(!showBatch)} disabled={running}>批量剧集探测</Button>
       </div>
+      {showBatch && (
       <div className="flex flex-wrap items-center gap-2 p-2">
         <input className="min-w-48 flex-1 border px-2" placeholder="网址模板，例如 https://example.com/play/{n}" value={template} disabled={running} onChange={e => setTemplate(e.target.value)} />
         <Button size="sm" disabled={running} onClick={() => setTemplate(url)}>使用当前网址</Button>
@@ -193,6 +186,7 @@ export function BrowserView() {
         {running && <Button size="sm" onClick={() => { stop.current = true; }}>停止探测</Button>}
         <span>{progress}</span>
       </div>
+      )}
       {!sources.length ? (
         renderContent()
       ) : (

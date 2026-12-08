@@ -2,6 +2,8 @@ package service
 
 import (
 	"encoding/json"
+	"errors"
+	"sync"
 	"fmt"
 	"path/filepath"
 	"strconv"
@@ -14,6 +16,7 @@ import (
 
 // DownloadTaskService is the business logic layer for download tasks.
 type DownloadTaskService struct {
+	mu sync.Mutex
 	repo  *repo.VideoRepository
 	queue *core.TaskQueue
 	logs  *tasklog.Manager
@@ -156,6 +159,8 @@ func (s *DownloadTaskService) GetDownloadTasks(current, pageSize int, filter, lo
 
 // StartDownload starts a download task.
 func (s *DownloadTaskService) StartDownload(taskID int64, localPath string, deleteSegments bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	video, err := s.repo.FindByIDOrFail(taskID)
 	if err != nil {
 		return err
@@ -203,11 +208,18 @@ func (s *DownloadTaskService) StartDownload(taskID int64, localPath string, dele
 
 // StopDownload stops a download task.
 func (s *DownloadTaskService) StopDownload(id int64) error {
-	return s.queue.Stop(core.TaskID(strconv.FormatInt(id, 10)))
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	err := s.queue.Stop(core.TaskID(strconv.FormatInt(id, 10)))
+	if errors.Is(err, core.ErrTaskNotFound) { return nil }
+	return err
 }
 
 // DeleteDownloadTask removes a download task.
 func (s *DownloadTaskService) DeleteDownloadTask(id int64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.queue.Stop(core.TaskID(strconv.FormatInt(id, 10))); err != nil && !errors.Is(err, core.ErrTaskNotFound) { return err }
 	return s.repo.Delete(id)
 }
 

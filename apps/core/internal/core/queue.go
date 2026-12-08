@@ -22,6 +22,7 @@ type TaskQueue struct {
 	mu     sync.RWMutex                  // read-write lock
 	queue  []DownloadParams              // pending task queue
 	active map[TaskID]context.CancelFunc // active tasks (task ID -> cancel function)
+	done map[TaskID]chan struct{}
 	tasks  map[TaskID]*TaskInfo          // task info table (task ID -> task info)
 
 	// event callback functions
@@ -39,6 +40,7 @@ func NewTaskQueue(d Downloader, maxRunner int) *TaskQueue {
 		downloader: d,
 		maxRunner:  maxRunner,
 		active:     make(map[TaskID]context.CancelFunc),
+		done: make(map[TaskID]chan struct{}),
 		tasks:      make(map[TaskID]*TaskInfo),
 	}
 }
@@ -65,6 +67,16 @@ func (q *TaskQueue) SetMaxRunner(n int) {
 func (q *TaskQueue) Enqueue(p DownloadParams) TaskStatus {
 	q.mu.Lock()
 
+	if _, ok := q.active[p.ID]; ok {
+		q.mu.Unlock()
+		return StatusDownloading
+	}
+	for _, task := range q.queue {
+		if task.ID == p.ID {
+			q.mu.Unlock()
+			return StatusPending
+		}
+	}
 	// initialize task info
 	q.tasks[p.ID] = &TaskInfo{
 		ID:      p.ID,
@@ -81,6 +93,7 @@ func (q *TaskQueue) Enqueue(p DownloadParams) TaskStatus {
 		q.tasks[p.ID].Status = StatusDownloading
 		ctx, cancel := context.WithCancel(context.Background())
 		q.active[p.ID] = cancel
+		q.done[p.ID] = make(chan struct{})
 		q.mu.Unlock()
 
 		logger.Info("Task started immediately", zap.String("id", string(p.ID)))
@@ -101,17 +114,22 @@ func (q *TaskQueue) Enqueue(p DownloadParams) TaskStatus {
 // Stop stops the specified task
 func (q *TaskQueue) Stop(id TaskID) error {
 	q.mu.Lock()
-	cancel, ok := q.active[id]
-	q.mu.Unlock()
-
-	if !ok {
-		logger.Warn("Attempted to stop non-existent task", zap.String("id", string(id)))
-		return ErrTaskNotFound
+	for i := 0; i < len(q.queue); i++ {
+		if q.queue[i].ID == id {
+			q.queue = append(q.queue[:i], q.queue[i+1:]...)
+			if task := q.tasks[id]; task != nil { task.Status = StatusStopped }
+			q.mu.Unlock()
+			if q.onStopped != nil { q.onStopped(id) }
+			q.tryRun()
+			return nil
+		}
 	}
-
-	logger.Info("Stopping task", zap.String("id", string(id)))
-	// invoke the cancel function
+	cancel, ok := q.active[id]
+	done := q.done[id]
+	q.mu.Unlock()
+	if !ok { return ErrTaskNotFound }
 	cancel()
+	if done != nil { <-done }
 	return nil
 }
 
@@ -127,6 +145,7 @@ func (q *TaskQueue) tryRun() {
 		q.tasks[task.ID].Status = StatusDownloading
 		ctx, cancel := context.WithCancel(context.Background())
 		q.active[task.ID] = cancel
+		q.done[task.ID] = make(chan struct{})
 
 		go q.execute(task, ctx)
 	}
@@ -173,10 +192,7 @@ func (q *TaskQueue) execute(p DownloadParams, ctx context.Context) {
 		},
 	})
 
-	// remove from the active task map
-	q.mu.Lock()
-	delete(q.active, p.ID)
-	q.mu.Unlock()
+	if ctx.Err() != nil { err = ctx.Err() }
 
 	// dispatch the appropriate event and update task status based on error type
 	switch {
@@ -218,9 +234,12 @@ func (q *TaskQueue) execute(p DownloadParams, ctx context.Context) {
 						q.onFailed(p.ID, err)
 					}
 			}
-		
-			q.tryRun()
-		}
+	q.mu.Lock()
+	delete(q.active, p.ID)
+	if done := q.done[p.ID]; done != nil { close(done); delete(q.done, p.ID) }
+	q.mu.Unlock()
+	q.tryRun()
+}
 // Event hook registration methods (for use by the API layer)
 
 func (q *TaskQueue) OnStart(fn func(TaskID)) {
