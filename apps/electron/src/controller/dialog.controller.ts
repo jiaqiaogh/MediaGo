@@ -21,6 +21,13 @@ export default class DialogController implements Controller {
     private readonly mainWindow: MainWindow,
   ) {}
 
+  @handle(IPC.dialog.directoryPath)
+  async directoryPath(_e: IpcMainEvent, path: string): Promise<string> {
+    if (!path) return "";
+    const info = await fs.stat(path);
+    return info.isDirectory() ? path : "";
+  }
+
   @handle(IPC.dialog.open)
   async open(e: IpcMainEvent, options: DialogOpenOptions): Promise<string[]> {
     const window = this.mainWindow.window;

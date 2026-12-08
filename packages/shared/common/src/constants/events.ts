@@ -27,6 +27,7 @@ export const IPC = {
     combineToHomePage: "app.combineToHomePage",
   },
   dialog: {
+    directoryPath: "dialog.directoryPath",
     open: "dialog.open",
     save: "dialog.save",
   },

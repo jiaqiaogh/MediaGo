@@ -1,7 +1,7 @@
 import { QrcodeOutlined } from "@ant-design/icons";
 import { DownloadFilter } from "@mediago/shared-common";
 import { useMemoizedFn } from "ahooks";
-import { Pagination, Popover, QRCode } from "antd";
+import { App, Input, Pagination, Popover, QRCode } from "antd";
 import { type FC, useId, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
@@ -15,9 +15,10 @@ import PageContainer from "@/components/page-container";
 import { Button } from "@/components/ui/button";
 import { CLICK_DOWNLOAD } from "@/const";
 import { usePlatform } from "@/hooks/use-platform";
+import { setConfigValue } from "@/api/config";
 import { useEnvPath } from "@/hooks/use-config";
 import { useTasks } from "@/hooks/use-tasks";
-import { appStoreSelector, useAppStore } from "@/store/app";
+import { appStoreSelector, setAppStoreSelector, useAppStore } from "@/store/app";
 import { downloadFormSelector, useConfigStore } from "@/store/config";
 import { isWeb, tdApp } from "@/utils";
 import { DownloadList } from "./components/download-list";
@@ -28,7 +29,9 @@ interface Props {
 }
 
 const HomePage: FC<Props> = ({ filter = DownloadFilter.list }) => {
-  const { shell } = usePlatform();
+  const { shell, dialog } = usePlatform();
+  const { message } = App.useApp();
+  const { setAppStore } = useAppStore(useShallow(setAppStoreSelector));
   const appStore = useAppStore(useShallow(appStoreSelector));
   const { t } = useTranslation();
   const newFormRef = useRef<DownloadFormRef>(null);
@@ -63,6 +66,17 @@ const HomePage: FC<Props> = ({ filter = DownloadFilter.list }) => {
     newFormRef.current?.openModal(item);
   });
 
+  const handleFolderDrop = useMemoizedFn(async (file: File) => {
+    try {
+      const local = await dialog.directoryPath(file);
+      if (!local) { message.warning("请拖入文件夹"); return; }
+      await setConfigValue("local", local);
+      setAppStore({ local });
+    } catch (error) {
+      message.error((error as Error).message);
+    }
+  });
+
   const handleConfirm = useMemoizedFn(async () => {
     mutate();
   });
@@ -75,7 +89,12 @@ const HomePage: FC<Props> = ({ filter = DownloadFilter.list }) => {
           : t("downloadComplete")
       }
       rightExtra={
-        <div className="flex flex-row gap-2">
+        <div className="flex flex-row items-center gap-2">
+          {filter === DownloadFilter.list && !isWeb && (
+            <div className="w-[min(38vw,480px)]" onDragOver={e => { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; }} onDrop={e => { e.preventDefault(); e.stopPropagation(); const files = e.dataTransfer.files; if (files.length === 1) void handleFolderDrop(files[0]); else message.warning("请拖入一个文件夹"); }}>
+              <Input readOnly value={appStore.local} title={appStore.local} placeholder="拖入文件夹切换下载目录" className="bg-[#f5f5f5]" />
+            </div>
+          )}
           {!isWeb && (
             <Button onClick={() => shell.open(appStore.local)}>
               <FolderIcon />

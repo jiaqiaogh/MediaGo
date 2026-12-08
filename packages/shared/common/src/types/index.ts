@@ -372,6 +372,7 @@ export interface PlatformApi {
     combineToHomePage(store: BrowserStore): Promise<void>;
   };
   dialog: {
+    directoryPath(file: File): Promise<string>;
     open(options: DialogOpenOptions): Promise<string[]>;
     save(options: DialogSaveOptions): Promise<string>;
   };

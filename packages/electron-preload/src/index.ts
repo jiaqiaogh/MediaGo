@@ -8,7 +8,7 @@ import {
   type DialogSaveOptions,
   type ContextMenuItem,
 } from "@mediago/shared-common";
-import { contextBridge, ipcRenderer } from "electron";
+import { contextBridge, ipcRenderer, webUtils } from "electron";
 
 const apiKey = "electron";
 
@@ -80,6 +80,9 @@ const electronApi: PlatformApi = {
     },
   },
   dialog: {
+    directoryPath(file: File): Promise<string> {
+      return ipcRenderer.invoke(IPC.dialog.directoryPath, webUtils.getPathForFile(file));
+    },
     open(options: DialogOpenOptions): Promise<string[]> {
       return ipcRenderer.invoke(IPC.dialog.open, options);
     },

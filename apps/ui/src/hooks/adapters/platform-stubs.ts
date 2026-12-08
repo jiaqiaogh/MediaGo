@@ -45,6 +45,7 @@ export const webPlatformStubs: PlatformApi = {
     combineToHomePage: noop,
   },
   dialog: {
+    directoryPath: async () => "",
     open: async () => [],
     save: async () => "",
   },
