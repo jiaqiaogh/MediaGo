@@ -1,0 +1,67 @@
+name: Build MediaGo Custom Windows
+
+on:
+  push:
+    branches:
+      - test/development
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows-x64:
+    name: Windows x64 EXE
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - name: Check out exact source
+        uses: actions/checkout@v6
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v5
+        with:
+          version: "10.15.0"
+          run_install: false
+
+      - name: Install Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "24.14.0"
+          cache: "pnpm"
+
+      - name: Install Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.10"
+
+      - name: Setup Go
+        uses: actions/setup-go@v6
+        with:
+          go-version: "1.25.0"
+          cache-dependency-path: apps/core/go.sum
+
+      - name: Install original build dependency
+        run: go install github.com/swaggo/swag/cmd/swag@latest
+
+      - name: Install packages
+        run: pnpm install --frozen-lockfile
+
+      - name: Download original third-party tools
+        run: pnpm deps:download
+
+      - name: Build original Windows installer and portable EXE
+        run: pnpm release:electron
+        env:
+          APP_TD_APPID: ""
+
+      - name: Upload Windows EXE artifacts
+        uses: actions/upload-artifact@v6
+        with:
+          name: MediaGo-v3.5.0-custom.1-Windows-x64
+          path: |
+            apps/electron/release/*.exe
+            apps/electron/release/*.blockmap
+            apps/electron/release/*.yml
+          if-no-files-found: error
+          retention-days: 14

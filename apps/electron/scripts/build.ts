@@ -25,7 +25,7 @@ function getReleaseConfig(): Configuration {
     asar: true,
     asarUnpack: [],
     productName: process.env.APP_NAME,
-    buildVersion: pkg.version,
+    buildVersion: pkg.version.split("-")[0],
     appId: process.env.APP_ID,
     copyright: process.env.APP_COPYRIGHT,
     // Register the custom scheme at install/first-run time.

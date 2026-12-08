@@ -1,6 +1,7 @@
 import { useMemoizedFn } from "ahooks";
-import { Empty, Space, Spin, Splitter } from "antd";
-import { useEffect } from "react";
+import { App, Empty, Space, Spin, Splitter, Switch } from "antd";
+import { useEffect, useRef, useState } from "react";
+import { createDownloadTasks } from "@/api/download-task";
 import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
 import { Button } from "@/components/ui/button";
@@ -27,9 +28,32 @@ export function BrowserView() {
   const url = useBrowserStore((s) => s.url);
   const { addSource } = useBrowserStore(useShallow(setBrowserSelector));
   const { t } = useTranslation();
+  const { message } = App.useApp();
+  const [autoDownload, setAutoDownload] = useState(false);
+  const submitted = useRef(new Set<string>());
+
+  // Reuse MediaGo's existing download-task API; only submit once per URL.
+  const submitSource = useMemoizedFn(async (item: SourceData) => {
+    if (submitted.current.has(item.url)) return;
+    submitted.current.add(item.url);
+    try {
+      await createDownloadTasks([{
+        url: item.url,
+        name: item.name,
+        headers: item.headers,
+        type: item.type,
+        folder: "",
+      }], true);
+    } catch (error) {
+      submitted.current.delete(item.url);
+      message.error((error as Error).message);
+    }
+  });
 
   const onSourceDetected = useMemoizedFn((...args: unknown[]) => {
-    addSource(args[1] as SourceData);
+    const item = args[1] as SourceData;
+    addSource(item);
+    if (autoDownload) void submitSource(item);
   });
 
   useEffect(() => {
@@ -74,6 +98,13 @@ export function BrowserView() {
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
+      <div className="flex items-center gap-3 p-2">
+        <Switch checked={autoDownload} onChange={setAutoDownload} />
+        <span>嗅探后自动下载</span>
+        <Button size="sm" disabled={!sources.length} onClick={async () => {
+          for (const item of sources) await submitSource(item);
+        }}>下载全部已识别资源</Button>
+      </div>
       {!sources.length ? (
         renderContent()
       ) : (
