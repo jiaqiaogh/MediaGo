@@ -102,7 +102,7 @@ const electronApi: PlatformApi = {
     },
   },
   update: {
-    check(): Promise<void> {
+    check(): Promise<boolean> {
       return ipcRenderer.invoke(IPC.update.check);
     },
     startDownload(): Promise<void> {

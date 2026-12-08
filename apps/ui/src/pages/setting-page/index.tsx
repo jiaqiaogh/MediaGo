@@ -65,6 +65,7 @@ const SettingPage: React.FC = () => {
   const [updateDownloaded, setUpdateDownloaded] = useState(false);
   const [updateRunning, setUpdateRunning] = useState(false);
   const updateInProgress = useRef(false);
+  const installConfirmOpen = useRef(false);
 
   // Mounting all 6 cards + ~25 Form.Items in one render produces a
   // ~300ms long task on navigation (dominated by Ant Design Form.Item
@@ -165,58 +166,71 @@ const SettingPage: React.FC = () => {
     }
   });
 
-  const handleCheckUpdate = useMemoizedFn(async () => {
-    tdApp.onEvent(CHECK_UPDATE);
-    setOpenUpdateModal(true);
-    try {
-      await update.check();
-    } catch {
-      setOpenUpdateModal(false);
-      message.error(t("updateCheckFailed"));
-    } finally {
-      setUploadChecking(false);
-    }
-  });
-
   const handleHiddenUpdateModal = useMemoizedFn(() => {
     setOpenUpdateModal(false);
   });
 
-  const handleUpdate = useMemoizedFn(async () => {
-    if (updateInProgress.current) return;
-    updateInProgress.current = true;
-    setUpdateRunning(true);
-    const installWhenReady = Boolean(useSessionStore.getState().updateVersion);
-    try {
-      try {
-        await update.startDownload();
-      } catch {
-        message.error(t("updateDownloadFailed"));
-        return;
-      }
-      if (installWhenReady) {
+  const handleInstallUpdate = useMemoizedFn(() => {
+    if (installConfirmOpen.current) return;
+    installConfirmOpen.current = true;
+    setOpenUpdateModal(false);
+    const version = useSessionStore.getState().updateVersion;
+    modal.confirm({
+      title: version ? `${t("install")} · ${version}` : t("install"),
+      content: t("updateRestartNotice", {
+        defaultValue: "MediaGo will close to install the update and restart automatically.",
+      }),
+      okText: t("confirm"),
+      cancelText: t("close"),
+      afterClose: () => {
+        installConfirmOpen.current = false;
+      },
+      onOk: async () => {
         try {
           await update.install();
         } catch {
           message.error(t("updateInstallFailed"));
+          setOpenUpdateModal(true);
         }
-      }
+      },
+    });
+  });
+
+  const handleUpdate = useMemoizedFn(async () => {
+    if (updateInProgress.current || installConfirmOpen.current) return;
+    updateInProgress.current = true;
+    setUpdateRunning(true);
+    setOpenUpdateModal(true);
+    setDownloadProgress(0);
+    setUpdateDownloaded(false);
+    try {
+      await update.startDownload();
+      setUpdateDownloaded(true);
+      handleInstallUpdate();
+    } catch {
+      message.error(t("updateDownloadFailed"));
     } finally {
       updateInProgress.current = false;
       setUpdateRunning(false);
     }
   });
 
-  const handleInstallUpdate = useMemoizedFn(() => {
-    modal.confirm({
-      title: t("install"),
-      content: t("updateRestartNotice", {
-        defaultValue: "MediaGo will close to install the update and restart automatically.",
-      }),
-      okText: t("install"),
-      cancelText: t("close"),
-      onOk: () => update.install(),
-    });
+  const handleCheckUpdate = useMemoizedFn(async () => {
+    if (updateInProgress.current || installConfirmOpen.current) return;
+    tdApp.onEvent(CHECK_UPDATE);
+    setOpenUpdateModal(true);
+    setUploadChecking(true);
+    let available: boolean;
+    try {
+      available = await update.check();
+    } catch {
+      setOpenUpdateModal(false);
+      message.error(t("updateCheckFailed"));
+      return;
+    } finally {
+      setUploadChecking(false);
+    }
+    if (available) await handleUpdate();
   });
 
   useEffect(() => {
@@ -703,7 +717,7 @@ const SettingPage: React.FC = () => {
                 <Button key="hidden" onClick={handleHiddenUpdateModal}>
                   {t("close")}
                 </Button>,
-                updateDownloaded && !updateVersion ? (
+                updateDownloaded ? (
                   <Button
                     key="install"
                     type="primary"
@@ -728,8 +742,8 @@ const SettingPage: React.FC = () => {
           {updateChecking
             ? t("checkingForUpdates")
             : updateAvailable
-              ? updateVersion
-                ? t("updatePrompt", { version: updateVersion })
+              ? updateRunning
+                ? t("downloadingUpdate")
                 : t("updateAvailable")
               : t("updateNotAvailable")}
           {!updateChecking && updateAvailable && (

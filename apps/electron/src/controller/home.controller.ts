@@ -82,7 +82,7 @@ export default class HomeController implements Controller {
 
   @handle(IPC.update.check)
   async checkUpdate() {
-    await this.updater.manualUpdate();
+    return this.updater.manualUpdate();
   }
 
   @handle(IPC.update.startDownload)

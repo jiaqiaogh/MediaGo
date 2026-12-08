@@ -63,7 +63,7 @@ export const webPlatformStubs: PlatformApi = {
     show: async () => null,
   },
   update: {
-    check: noop,
+    check: async () => false,
     startDownload: noop,
     install: noop,
   },

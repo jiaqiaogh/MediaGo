@@ -384,7 +384,7 @@ export interface PlatformApi {
     show(items: ContextMenuItem[]): Promise<string | null>;
   };
   update: {
-    check(): Promise<void>;
+    check(): Promise<boolean>;
     startDownload(): Promise<void>;
     install(): Promise<void>;
   };

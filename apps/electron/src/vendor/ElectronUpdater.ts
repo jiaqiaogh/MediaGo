@@ -95,10 +95,9 @@ export default class UpdateService {
 
   async manualUpdate() {
     if (process.platform !== "win32") {
-      await autoUpdater.checkForUpdates();
-      return;
+      return (await autoUpdater.checkForUpdates())?.isUpdateAvailable ?? false;
     }
-    await this.checkPortable(false);
+    return this.checkPortable(false);
   }
 
   private async checkPortable(background: boolean) {
@@ -113,6 +112,7 @@ export default class UpdateService {
     if (background && available) {
       this.mainWindow.send("update:offer", this.portable.availableVersion);
     }
+    return available;
   }
 
   async startDownload() {
