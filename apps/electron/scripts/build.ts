@@ -223,7 +223,16 @@ try {
 }
 
 const config = getReleaseConfig();
-if (process.env.GH_TOKEN) {
+const customWindowsRelease =
+  process.platform === "win32" && process.env.MEDIAGO_CUSTOM_RELEASE === "1";
+if (customWindowsRelease) {
+  config.detectUpdateChannel = false;
+  config.publish = {
+    provider: "generic",
+    channel: "latest",
+    url: "https://github.com/jiaqiaogh/MediaGo/releases/latest/download",
+  };
+} else if (process.env.GH_TOKEN) {
   config.publish = {
     provider: "github",
     repo: "mediago",
@@ -234,5 +243,6 @@ if (process.env.GH_TOKEN) {
 await build({
   config,
   dir: isDir,
+  ...(customWindowsRelease ? { publish: "never" as const } : {}),
   // targets: Platform.WINDOWS.createTarget(["nsis", "portable"], Arch.x64),
 });
