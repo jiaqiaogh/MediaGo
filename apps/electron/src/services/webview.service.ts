@@ -35,6 +35,8 @@ export default class WebviewService {
   private view: WebContentsView | null = null;
   private blocker?: ElectronBlocker;
   private defaultSession: string;
+  private fitTimer?: ReturnType<typeof setTimeout>;
+  private fitRequest = 0;
   private attachedWindow: Electron.BrowserWindow | null = null;
 
   constructor(
@@ -97,6 +99,7 @@ export default class WebviewService {
 
   onDomReady = () => {
     if (!this.view) return;
+    this.scheduleFit();
     const pageInfo = this.getPageInfo();
     this.sniffingHelper.update(pageInfo);
     this.window?.webContents.send("browser:domReady", pageInfo);
@@ -195,7 +198,58 @@ export default class WebviewService {
 
   setBounds(bounds: Electron.Rectangle): void {
     if (!this.view) return;
+    const previousWidth = this.view.getBounds().width;
     this.view.setBounds(bounds);
+    if (previousWidth !== bounds.width) this.scheduleFit();
+  }
+
+  private scheduleFit(): void {
+    clearTimeout(this.fitTimer);
+    const request = ++this.fitRequest;
+    this.fitTimer = setTimeout(() => {
+      void this.fitPage(request).catch((error) => {
+        this.logger.info("[Webview] Could not fit page:", error);
+      });
+    }, 120);
+  }
+
+  private async fitPage(request: number): Promise<void> {
+    const view = this.view;
+    if (!view || view.getBounds().width <= 0) return;
+    const contents = view.webContents;
+    if (!/^https?:/.test(contents.getURL())) return;
+
+    contents.setZoomFactor(1);
+    const dimensions: unknown = await contents.executeJavaScript(`
+      new Promise(resolve => requestAnimationFrame(() => resolve([
+        document.documentElement.clientWidth,
+        Math.max(document.documentElement.scrollWidth, document.body?.scrollWidth ?? 0)
+      ])))
+    `);
+    if (request !== this.fitRequest || this.view !== view ||
+        !Array.isArray(dimensions) || dimensions.length !== 2) return;
+    const [viewport, width] = dimensions;
+    if (typeof viewport !== "number" || typeof width !== "number" ||
+        !Number.isFinite(viewport) || !Number.isFinite(width) || viewport <= 0) return;
+    if (width > viewport + 2) contents.setZoomFactor(Math.max(0.25, viewport / width));
+  }
+
+  async hideVideos(): Promise<void> {
+    const contents = this.view?.webContents;
+    if (!contents) return;
+    const root = contents.mainFrame;
+    await Promise.allSettled(root.framesInSubtree.map((frame) => frame.executeJavaScript(`
+      (() => {
+        if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+        if (document.pictureInPictureElement) void document.exitPictureInPicture().catch(() => {});
+        for (const video of document.querySelectorAll("video")) video.pause();
+        const style = document.createElement("style");
+        style.id = "mediago-hide-page-videos";
+        if (document.getElementById(style.id)) return;
+        style.textContent = "video { visibility: hidden !important; }";
+        (document.head || document.documentElement).append(style);
+      })();
+    `)));
   }
 
   setBackgroundColor(color: string): void {
@@ -389,6 +443,8 @@ export default class WebviewService {
   }
 
   destroyView() {
+    clearTimeout(this.fitTimer);
+    this.fitRequest++;
     if (this.view) {
       this.hide();
       this.removeViewListeners();

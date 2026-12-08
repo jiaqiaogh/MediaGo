@@ -79,8 +79,8 @@ const App: FC = () => {
   });
 
   useEffect(() => {
-    const onUpdateAvailable = () => {
-      setUpdateAvailable(true);
+    const onUpdateAvailable = (_event: unknown, version: unknown) => {
+      setUpdateAvailable(true, typeof version === "string" ? version : undefined);
       setUploadChecking(false);
     };
     const onUpdateNotAvailable = () => {

@@ -57,12 +57,14 @@ const SettingPage: React.FC = () => {
   const settings = useAppStore(useShallow(appStoreSelector));
   const { setAppStore } = useAppStore(useShallow(setAppStoreSelector));
   const { envPath } = useEnvPath();
-  const { updateAvailable, updateChecking, setUploadChecking } = useSessionStore(
+  const { updateAvailable, updateChecking, updateVersion, setUploadChecking } = useSessionStore(
     useShallow(updateSelector),
   );
   const [openUpdateModal, setOpenUpdateModal] = useState(false);
   const [downloadProgress, setDownloadProgress] = useState(0);
   const [updateDownloaded, setUpdateDownloaded] = useState(false);
+  const [updateRunning, setUpdateRunning] = useState(false);
+  const updateInProgress = useRef(false);
 
   // Mounting all 6 cards + ~25 Form.Items in one render produces a
   // ~300ms long task on navigation (dominated by Ant Design Form.Item
@@ -181,10 +183,27 @@ const SettingPage: React.FC = () => {
   });
 
   const handleUpdate = useMemoizedFn(async () => {
+    if (updateInProgress.current) return;
+    updateInProgress.current = true;
+    setUpdateRunning(true);
+    const installWhenReady = Boolean(useSessionStore.getState().updateVersion);
     try {
-      await update.startDownload();
-    } catch {
-      message.error(t("updateDownloadFailed"));
+      try {
+        await update.startDownload();
+      } catch {
+        message.error(t("updateDownloadFailed"));
+        return;
+      }
+      if (installWhenReady) {
+        try {
+          await update.install();
+        } catch {
+          message.error(t("updateInstallFailed"));
+        }
+      }
+    } finally {
+      updateInProgress.current = false;
+      setUpdateRunning(false);
     }
   });
 
@@ -675,7 +694,7 @@ const SettingPage: React.FC = () => {
       </div>
 
       <Modal
-        title={t("updateModal")}
+        title={updateVersion ? `${t("updateModal")} · ${updateVersion}` : t("updateModal")}
         open={openUpdateModal}
         onCancel={handleHiddenUpdateModal}
         footer={
@@ -684,7 +703,7 @@ const SettingPage: React.FC = () => {
                 <Button key="hidden" onClick={handleHiddenUpdateModal}>
                   {t("close")}
                 </Button>,
-                updateDownloaded ? (
+                updateDownloaded && !updateVersion ? (
                   <Button
                     key="install"
                     type="primary"
@@ -693,7 +712,7 @@ const SettingPage: React.FC = () => {
                     {t("install")}
                   </Button>
                 ) : (
-                  <Button key="update" type="primary" onClick={handleUpdate}>
+                  <Button key="update" type="primary" loading={updateRunning} onClick={handleUpdate}>
                     {t("update")}
                   </Button>
                 ),
@@ -709,7 +728,9 @@ const SettingPage: React.FC = () => {
           {updateChecking
             ? t("checkingForUpdates")
             : updateAvailable
-              ? t("updateAvailable")
+              ? updateVersion
+                ? t("updatePrompt", { version: updateVersion })
+                : t("updateAvailable")
               : t("updateNotAvailable")}
           {!updateChecking && updateAvailable && (
             <Progress percent={updateDownloaded ? 100 : downloadProgress} />

@@ -210,6 +210,11 @@ export function ToolBar({ page }: Props) {
           icon={<CloseIcon fill={iconColor} />}
         />
       )}
+      {store.mode === PageMode.Browser && store.status === BrowserStatus.Loaded && (
+        <button type="button" className="shrink-0 text-xs" onClick={() => void browser.hideVideos()}>
+          {t("hidePageVideos")}
+        </button>
+      )}
       {page && (
         <IconButton
           title={t("mergeToMainWindow")}

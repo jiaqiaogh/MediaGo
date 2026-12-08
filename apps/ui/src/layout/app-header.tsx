@@ -12,6 +12,7 @@ interface Props {
 export function AppHeader({ className }: Props) {
   const { t } = useTranslation();
   const updateAvailable = useSessionStore((state) => state.updateAvailable);
+  const updateVersion = useSessionStore((state) => state.updateVersion);
 
   return (
     <div
@@ -38,6 +39,7 @@ export function AppHeader({ className }: Props) {
             className="flex flex-row items-center gap-2 text-sm text-[#137BF4] dark:text-white"
           >
             {t("checkUpdate")}
+            {updateVersion && <span>{updateVersion}</span>}
             {updateAvailable && <Badge dot color="#22c55e" />}
           </Link>
         </div>

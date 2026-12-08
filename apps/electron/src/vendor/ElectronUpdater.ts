@@ -105,7 +105,11 @@ export default class UpdateService {
     if (!this.portable) throw new Error("MediaGo online updates require the Windows x64 portable edition.");
     if (!background) this.mainWindow.send("update:checking");
     const available = await this.portable.check();
-    this.mainWindow.send(available ? "update:available" : "update:notAvailable");
+    if (available) {
+      this.mainWindow.send("update:available", this.portable.availableVersion);
+    } else {
+      this.mainWindow.send("update:notAvailable");
+    }
     if (background && available) {
       this.mainWindow.send("update:offer", this.portable.availableVersion);
     }

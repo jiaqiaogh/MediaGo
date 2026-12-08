@@ -4,13 +4,14 @@ import { immer } from "zustand/middleware/immer";
 type State = {
   updateAvailable: boolean;
   updateChecking: boolean;
+  updateVersion?: string;
 
   // theme
   theme: "light" | "dark";
 };
 
 type Actions = {
-  setUpdateAvailable: (available: boolean) => void;
+  setUpdateAvailable: (available: boolean, version?: string) => void;
   setUploadChecking: (loading: boolean) => void;
 
   // theme
@@ -22,9 +23,10 @@ export const useSessionStore = create<State & Actions>()(
     updateAvailable: false,
     updateChecking: true,
     theme: "light",
-    setUpdateAvailable: (available) => {
+    setUpdateAvailable: (available, version) => {
       set((state) => {
         state.updateAvailable = available;
+        state.updateVersion = available ? version : undefined;
       });
     },
     setUploadChecking: (loading) => {
@@ -48,6 +50,7 @@ export const themeSelector = (s: State & Actions) => ({
 export const updateSelector = (s: State & Actions) => ({
   updateAvailable: s.updateAvailable,
   updateChecking: s.updateChecking,
+  updateVersion: s.updateVersion,
   setUpdateAvailable: s.setUpdateAvailable,
   setUploadChecking: s.setUploadChecking,
 });
