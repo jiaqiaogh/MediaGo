@@ -6,6 +6,8 @@ import (
 	"sync"
 	"fmt"
 	"path/filepath"
+ "os"
+ "strings"
 	"strconv"
 
 	"caorushizi.cn/mediago/internal/core"
@@ -215,12 +217,47 @@ func (s *DownloadTaskService) StopDownload(id int64) error {
 	return err
 }
 
+func (s *DownloadTaskService) StopDownloads(ids []int64) error {
+ s.mu.Lock()
+ defer s.mu.Unlock()
+ keys := make([]core.TaskID, 0, len(ids))
+ for _, id := range ids { keys = append(keys, core.TaskID(strconv.FormatInt(id, 10))) }
+ s.queue.StopMany(keys)
+ return nil
+}
+
 // DeleteDownloadTask removes a download task.
-func (s *DownloadTaskService) DeleteDownloadTask(id int64) error {
+func (s *DownloadTaskService) DeleteDownloadTask(id int64, localPaths ...string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.queue.Stop(core.TaskID(strconv.FormatInt(id, 10))); err != nil && !errors.Is(err, core.ErrTaskNotFound) { return err }
-	return s.repo.Delete(id)
+ video, err := s.repo.FindByIDOrFail(id)
+ if err != nil { return err }
+ if len(localPaths) > 0 && localPaths[0] != "" && video.Status != "ready" {
+  root, err := filepath.Abs(localPaths[0])
+  if err != nil { return err }
+  dir := root
+  if video.Folder != nil { dir = filepath.Join(root, *video.Folder) }
+  dir, err = filepath.EvalSymlinks(dir)
+  if err != nil && !os.IsNotExist(err) { return err }
+  if err == nil {
+   root, err = filepath.EvalSymlinks(root)
+   if err != nil { return err }
+   rel, err := filepath.Rel(root, dir)
+   if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) { return fmt.Errorf("invalid download folder") }
+   name := core.SanitizeFilename(video.Name)
+   if name == "." || name == ".." || filepath.Base(name) != name { return fmt.Errorf("invalid task name") }
+   for _, suffix := range []string{".mp4", ".mkv", ".ts", ".flv", ".m4a", ".mp3", ".webm", ".mp4.aria2", ".mkv.aria2", ".ts.aria2", ".flv.aria2", ".m3u8.aria2"} {
+    path := filepath.Join(dir, name+suffix)
+    if info, e := os.Lstat(path); e == nil && !info.IsDir() { if e = os.Remove(path); e != nil { return e } } else if e != nil && !os.IsNotExist(e) { return e }
+   }
+   if video.Type == "m3u8" {
+    path := filepath.Join(dir, name)
+    if info, e := os.Lstat(path); e == nil && info.IsDir() && info.Mode()&os.ModeSymlink == 0 { if e = os.RemoveAll(path); e != nil { return e } } else if e != nil && !os.IsNotExist(e) { return e }
+   }
+  }
+ }
+ return s.repo.Delete(id)
 }
 
 // GetDownloadLog retrieves the download log.

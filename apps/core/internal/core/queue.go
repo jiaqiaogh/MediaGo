@@ -133,6 +133,33 @@ func (q *TaskQueue) Stop(id TaskID) error {
 	return nil
 }
 
+// StopMany removes selected waiting tasks before cancelling active tasks.
+func (q *TaskQueue) StopMany(ids []TaskID) {
+ selected := make(map[TaskID]bool)
+ for _, id := range ids { selected[id] = true }
+ q.mu.Lock()
+ var removed []TaskID
+ var waits []chan struct{}
+ remaining := q.queue[:0]
+ for _, task := range q.queue {
+  if selected[task.ID] {
+   removed = append(removed, task.ID)
+   if info := q.tasks[task.ID]; info != nil { info.Status = StatusStopped }
+  } else { remaining = append(remaining, task) }
+ }
+ q.queue = remaining
+ for id := range selected {
+  if cancel, ok := q.active[id]; ok {
+   cancel()
+   if done := q.done[id]; done != nil { waits = append(waits, done) }
+  }
+ }
+ q.mu.Unlock()
+ for _, id := range removed { if q.onStopped != nil { q.onStopped(id) } }
+ for _, done := range waits { <-done }
+ q.tryRun()
+}
+
 // tryRun attempts to run tasks from the queue
 func (q *TaskQueue) tryRun() {
 	q.mu.Lock()

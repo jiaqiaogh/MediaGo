@@ -161,7 +161,8 @@ func (h *DownloadHandler) Delete(c *gin.Context) {
 		return
 	}
 
-	if err := h.svc.DeleteDownloadTask(id); err != nil {
+	localPath, _ := h.conf.Get("local").(string)
+ if err := h.svc.DeleteDownloadTask(id, localPath); err != nil {
 		logger.Error("Failed to delete download task", zap.Error(err))
 		c.JSON(http.StatusInternalServerError, dto.ErrorResponse{Success: false, Code: http.StatusInternalServerError, Message: err.Error()})
 		return
@@ -269,7 +270,9 @@ func (h *DownloadHandler) UpdateStatus(c *gin.Context) {
 		return
 	}
 
-	if err := h.svc.SetStatus(req.IDs, req.Status); err != nil {
+	var err error
+ if req.Status == "stopped" { err = h.svc.StopDownloads(req.IDs) } else { err = h.svc.SetStatus(req.IDs, req.Status) }
+ if err != nil {
 		logger.Error("Failed to update status", zap.Error(err))
 		c.JSON(http.StatusInternalServerError, dto.ErrorResponse{Success: false, Code: http.StatusInternalServerError, Message: err.Error()})
 		return

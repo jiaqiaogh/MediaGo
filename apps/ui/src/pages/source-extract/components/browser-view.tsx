@@ -40,7 +40,7 @@ export function BrowserView() {
   const submitted = useRef(new Map<string, number>());
   const pending = useRef(new Set<string>());
 
-  const submitSource = useMemoizedFn(async (item: SourceData, manual = false) => {
+  const submitSource = useMemoizedFn(async (item: SourceData, manual = false, autoStart = true) => {
     if (pending.current.has(item.url)) {
       if (manual) message.info("正在提交下载任务");
       return;
@@ -62,8 +62,8 @@ export function BrowserView() {
       } else if (!manual) {
         return;
       }
-      await startDownload(id);
-      message.success("下载任务已启动");
+      if (autoStart) await startDownload(id);
+      message.success(autoStart ? "下载任务已启动" : "已加入下载列表");
     } catch (error) {
       message.error((error as Error).message || "下载失败，请重试");
     } finally {
@@ -118,7 +118,7 @@ export function BrowserView() {
           if (item) break;
         }
         if (stop.current) break;
-        if (item) { if (batchDownload) await submitSource(item); }
+        if (item) await submitSource(item, false, batchDownload);
         else missed++;
       }
       setProgress((stop.current ? "已停止" : "探测结束") + "，未识别 " + missed + " 集");

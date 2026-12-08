@@ -38,6 +38,9 @@ export const startDownload = (id: number): Promise<void> => {
 export const stopDownload = (id: number): Promise<void> =>
   http.post(`/api/downloads/${id}/stop`);
 
+export const stopDownloads = (ids: number[]): Promise<void> =>
+  http.put("/api/downloads/status", { ids, status: "stopped" });
+
 export const deleteDownloadTask = (id: number): Promise<void> =>
   http.delete(`/api/downloads/${id}`);
 

@@ -317,6 +317,10 @@ export const DownloadTaskItem = memo(function DownloadTaskItem({
           "opacity-70": task.status === DownloadStatus.Success && !task.exists,
         },
       )}
+      onClick={(event) => {
+        if ((event.target as Element).closest("button, input, a, [role=checkbox], [role=button]")) return;
+        onSelectChange(task.id);
+      }}
       onContextMenu={() => onContextMenu(task.id)}
     >
       <Checkbox
@@ -335,7 +339,7 @@ export const DownloadTaskItem = memo(function DownloadTaskItem({
         <div className="relative flex flex-row items-center gap-2">
           {renderTitle(task)}
           <div className="flex shrink-0 grow flex-row gap-2">{tags}</div>
-          <div className="flex flex-row items-center gap-3 rounded-md bg-[#eff4fa] px-1.5 py-1.5 dark:bg-[#3B3F48]">
+          <div onClick={event => event.stopPropagation()} className="flex flex-row items-center gap-3 rounded-md bg-[#eff4fa] px-1.5 py-1.5 dark:bg-[#3B3F48]">
             {actionButtons}
           </div>
         </div>

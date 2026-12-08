@@ -14,6 +14,7 @@ interface Props {
   onDeleteItems: (id: number[]) => void;
   onDownloadItems: (id: number[]) => void;
   onCancelItems: () => void;
+  onPauseItems: (ids: number[]) => void;
   filter: DownloadFilter;
 }
 
@@ -24,6 +25,7 @@ export function ListHeader({
   onDeleteItems,
   onDownloadItems,
   onCancelItems,
+  onPauseItems,
   filter,
 }: Props) {
   const { message } = App.useApp();
@@ -86,6 +88,7 @@ export function ListHeader({
         <Button disabled={disabled} onClick={() => onCancelItems()}>
           {t("cancel")}
         </Button>
+        {filter === DownloadFilter.list && <Button disabled={disabled} onClick={() => onPauseItems(selected)}>{t("pause")}</Button>}
         {filter === DownloadFilter.list && (
           <Button
             disabled={disabled}

@@ -11,6 +11,7 @@ import { usePlatform } from "@/hooks/use-platform";
 import {
   startDownload,
   stopDownload,
+  stopDownloads,
   deleteDownloadTask,
 } from "@/api/download-task";
 import { useTasks } from "@/hooks/use-tasks";
@@ -117,7 +118,8 @@ export function DownloadTaskList({ filter }: Props) {
   });
 
   const onDeleteItems = useMemoizedFn(async (ids: number[]) => {
-    await Promise.allSettled(ids.map((id) => deleteDownloadTask(Number(id))));
+    const results = await Promise.allSettled(ids.map((id) => deleteDownloadTask(Number(id))));
+    if (results.some(result => result.status === "rejected")) message.error("部分任务删除失败");
     setSelected([]);
     mutate();
   });
@@ -128,6 +130,11 @@ export function DownloadTaskList({ filter }: Props) {
     message.success(t("addTaskSuccess"));
     mutate();
     setSelected([]);
+  });
+
+  const onPauseItems = useMemoizedFn(async (ids: number[]) => {
+    try { await stopDownloads(ids); await mutate(); }
+    catch (error) { message.error((error as Error).message); }
   });
 
   const onCancelItems = useMemoizedFn(async () => {
@@ -158,6 +165,7 @@ export function DownloadTaskList({ filter }: Props) {
         onDeleteItems={onDeleteItems}
         onDownloadItems={onDownloadItems}
         onCancelItems={onCancelItems}
+        onPauseItems={onPauseItems}
         filter={filter}
       />
       <div
