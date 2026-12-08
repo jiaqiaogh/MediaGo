@@ -318,7 +318,7 @@ func initConfig() *AppConfig {
 		LogDir:         "./logs",
 		SchemaPath:     "", // computed later
 		DepsDir:        "",
-		MaxRunner:      2,
+		MaxRunner:      defaultMaxRunner,
 		LocalDir:       "./downloads",
 		DeleteSegments: true,
 		Proxy:          "",

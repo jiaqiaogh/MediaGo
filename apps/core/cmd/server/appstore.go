@@ -1,5 +1,7 @@
 package main
 
+const defaultMaxRunner = 1
+
 // AppStore holds all user-facing configuration options.
 // Field names and defaults match the TypeScript AppStore interface
 // in @mediago/shared-common.
@@ -44,7 +46,7 @@ func defaultAppStore() AppStore {
 		Theme:              "system",
 		UseExtension:       false,
 		IsMobile:           false,
-		MaxRunner:          2,
+		MaxRunner:          defaultMaxRunner,
 		Language:            "system",
 		ShowTerminal:       false,
 		Privacy:            false,

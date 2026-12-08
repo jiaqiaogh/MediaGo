@@ -15,7 +15,7 @@ const initialState: AppStore = {
   theme: AppTheme.System,
   useExtension: false,
   isMobile: false,
-  maxRunner: 2,
+  maxRunner: 1,
   language: AppLanguage.System,
   showTerminal: false,
   privacy: false,
