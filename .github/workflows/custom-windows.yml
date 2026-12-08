@@ -47,6 +47,9 @@ jobs:
           go-version: "1.25.0"
           cache-dependency-path: apps/core/go.sum
 
+      - name: Verify Windows portable replacement and cleanup
+        run: node --experimental-transform-types apps/electron/tests/portable-update.windows.mjs
+
       - name: Install original build dependency
         run: go install github.com/swaggo/swag/cmd/swag@latest
 

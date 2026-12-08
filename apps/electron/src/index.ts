@@ -4,6 +4,7 @@ import { buildProviderModule } from "@inversifyjs/binding-decorators";
 import { app, protocol } from "electron";
 import { Container } from "inversify";
 import ElectronApp from "./app";
+import { writeFile } from "node:fs/promises";
 import { defaultScheme, noop } from "./utils";
 import isDev from "electron-is-dev";
 import path from "node:path";
@@ -13,6 +14,28 @@ if (process.env.PORTABLE_EXECUTABLE_DIR) {
     "userData",
     path.join(process.env.PORTABLE_EXECUTABLE_DIR, "data"),
   );
+}
+
+const updateReady = process.env.MEDIAGO_UPDATE_READY;
+const expectedVersion = process.env.MEDIAGO_UPDATE_EXPECT_VERSION;
+delete process.env.MEDIAGO_UPDATE_READY;
+delete process.env.MEDIAGO_UPDATE_EXPECT_VERSION;
+
+if (updateReady && process.env.PORTABLE_EXECUTABLE_DIR && expectedVersion === app.getVersion()) {
+  const directory = path.dirname(updateReady);
+  if (
+    path.basename(updateReady) === "ready.txt" &&
+    path.basename(directory).startsWith(".mediago-update-") &&
+    path.resolve(path.dirname(directory)) === path.resolve(process.env.PORTABLE_EXECUTABLE_DIR)
+  ) {
+    app.once("browser-window-created", (_event, window) => {
+      window.once("ready-to-show", () => {
+        void writeFile(updateReady, expectedVersion, { flag: "wx" }).catch((error) => {
+          console.error("Could not confirm MediaGo update startup:", error);
+        });
+      });
+    });
+  }
 }
 
 const container = new Container({

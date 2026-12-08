@@ -57,7 +57,7 @@ async function verifyWindowsExecutable(file: string): Promise<void> {
   }
 }
 
-const restartScript = String.raw`
+export const restartScript = String.raw`
 $ErrorActionPreference = 'Stop'
 $installed = $false
 $started = $false
@@ -66,6 +66,8 @@ $staged = $env:MEDIAGO_UPDATE_STAGED
 $exeDirectory = [IO.Path]::GetDirectoryName($exe)
 $stagingDirectory = [IO.Path]::GetDirectoryName($staged)
 $backup = Join-Path $stagingDirectory 'previous.exe'
+$ready = Join-Path $stagingDirectory 'ready.txt'
+$env:MEDIAGO_UPDATE_READY = $ready
 $log = Join-Path $exeDirectory 'MediaGo-update.log'
 
 function Write-UpdateLog([string]$message) {
@@ -77,6 +79,12 @@ try {
   Write-UpdateLog "Waiting for MediaGo PID $env:MEDIAGO_UPDATE_PID to exit."
   $old = Get-Process -Id ([int]$env:MEDIAGO_UPDATE_PID) -ErrorAction SilentlyContinue
   if ($old -and -not $old.WaitForExit(30000)) { throw 'MediaGo did not exit in time.' }
+
+  $launcher = Get-Process -Id ([int]$env:MEDIAGO_UPDATE_LAUNCHER_PID) -ErrorAction SilentlyContinue
+  if ($launcher -and $launcher.Path -eq $exe) {
+    Write-UpdateLog "Waiting for the old portable launcher (PID $($launcher.Id))."
+    if (-not $launcher.WaitForExit(30000)) { throw 'The old portable launcher did not exit in time.' }
+  }
 
   Write-UpdateLog 'Replacing the portable EXE.'
   for ($attempt = 0; $attempt -lt 40; $attempt++) {
@@ -92,19 +100,29 @@ try {
 
   Remove-Item Env:PORTABLE_EXECUTABLE_FILE,Env:PORTABLE_EXECUTABLE_DIR,Env:PORTABLE_EXECUTABLE_APP_FILENAME -ErrorAction SilentlyContinue
   $new = Start-Process -FilePath $exe -WorkingDirectory $exeDirectory -PassThru
-  if ($new.WaitForExit(3000) -and $new.ExitCode -ne 0) {
-    throw "The new MediaGo launcher exited with code $($new.ExitCode)."
+  Write-UpdateLog "Started the new portable launcher (PID $($new.Id)). Waiting for the main window."
+  $deadline = [DateTime]::UtcNow.AddSeconds(90)
+  while ((Get-Content -LiteralPath $ready -Raw -ErrorAction SilentlyContinue) -ne $env:MEDIAGO_UPDATE_EXPECT_VERSION) {
+    if ($new.HasExited) { throw "The new MediaGo launcher exited before the main window was ready (code $($new.ExitCode))." }
+    if ([DateTime]::UtcNow -ge $deadline) {
+      throw 'The new MediaGo window did not report ready. The previous EXE backup was kept.'
+    }
+    Start-Sleep -Milliseconds 250
   }
+
   $started = $true
-  Write-UpdateLog "Started the new MediaGo launcher (PID $($new.Id))."
-  Remove-Item -LiteralPath $backup -Force -ErrorAction SilentlyContinue
-  Remove-Item -LiteralPath $stagingDirectory -Force -ErrorAction SilentlyContinue
+  Write-UpdateLog "The new MediaGo main window confirmed startup."
+  Remove-Item -LiteralPath $backup -Force
+  Remove-Item -LiteralPath $ready -Force
+  Remove-Item -LiteralPath $stagingDirectory -Force
+  Write-UpdateLog "Removed the update package and backup."
 } catch {
   $failure = $_.Exception.Message
   Write-UpdateLog $failure
-  if ($installed -and -not $started -and (Test-Path -LiteralPath $backup)) {
+  if ($installed -and -not $started -and (-not $new -or $new.HasExited) -and (Test-Path -LiteralPath $backup)) {
     try {
       [IO.File]::Replace($backup, $exe, [NullString]::Value)
+      Remove-Item Env:MEDIAGO_UPDATE_READY,Env:MEDIAGO_UPDATE_EXPECT_VERSION -ErrorAction SilentlyContinue
       Start-Process -FilePath $exe -WorkingDirectory $exeDirectory
       Write-UpdateLog "Restored and started the previous version."
     } catch {
@@ -114,14 +132,14 @@ try {
   $shell = New-Object -ComObject WScript.Shell
   $null = $shell.Popup("$failure
 
-Log: $log", 0, 'MediaGo Update', 16)
+Log: $log", 20, 'MediaGo Update', 16)
   exit 1
 }
 `;
 
 export default class PortableWindowsUpdater {
   private available: (ReleaseAsset & { tag: string }) | undefined;
-  private staged: string | undefined;
+  private staged: { file: string; version: string } | undefined;
   private downloading: Promise<void> | undefined;
   private checking: Promise<boolean> | undefined;
   private checkedAt = 0;
@@ -187,7 +205,7 @@ export default class PortableWindowsUpdater {
     return this.downloading;
   }
 
-  private async stage(asset: ReleaseAsset, onProgress: (percent: number) => void): Promise<void> {
+  private async stage(asset: ReleaseAsset & { tag: string }, onProgress: (percent: number) => void): Promise<void> {
     const folder = await mkdtemp(path.join(path.dirname(this.executable), ".mediago-update-"));
     const file = path.join(folder, assetName);
     try {
@@ -217,7 +235,7 @@ export default class PortableWindowsUpdater {
         throw new Error("The update failed SHA-256 verification.");
       }
       await verifyWindowsExecutable(file);
-      this.staged = file;
+      this.staged = { file, version: asset.tag.replace(/^v/, "") };
     } catch (error) {
       await rm(folder, { recursive: true, force: true }).catch(() => {});
       throw error;
@@ -244,7 +262,9 @@ export default class PortableWindowsUpdater {
           ...process.env,
           MEDIAGO_UPDATE_PID: String(process.pid),
           MEDIAGO_UPDATE_EXE: this.executable,
-          MEDIAGO_UPDATE_STAGED: this.staged,
+          MEDIAGO_UPDATE_STAGED: this.staged.file,
+          MEDIAGO_UPDATE_EXPECT_VERSION: this.staged.version,
+          MEDIAGO_UPDATE_LAUNCHER_PID: String(process.ppid),
         },
       });
       await new Promise<void>((resolve, reject) => {
