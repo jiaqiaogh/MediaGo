@@ -1,7 +1,7 @@
 import { useMemoizedFn } from "ahooks";
 import { App, Empty, Space, Spin, Splitter, Switch } from "antd";
 import { useEffect, useRef, useState } from "react";
-import { createDownloadTasks } from "@/api/download-task";
+import { createDownloadTasks, startDownload } from "@/api/download-task";
 import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
 import { Button } from "@/components/ui/button";
@@ -30,23 +30,37 @@ export function BrowserView() {
   const { t } = useTranslation();
   const { message } = App.useApp();
   const [autoDownload, setAutoDownload] = useState(false);
-  const submitted = useRef(new Set<string>());
+  const submitted = useRef(new Map<string, number>());
+  const pending = useRef(new Set<string>());
 
-  // Reuse MediaGo's existing download-task API; only submit once per URL.
-  const submitSource = useMemoizedFn(async (item: SourceData) => {
-    if (submitted.current.has(item.url)) return;
-    submitted.current.add(item.url);
+  const submitSource = useMemoizedFn(async (item: SourceData, manual = false) => {
+    if (pending.current.has(item.url)) {
+      if (manual) message.info("正在提交下载任务");
+      return;
+    }
+    pending.current.add(item.url);
     try {
-      await createDownloadTasks([{
-        url: item.url,
-        name: item.name,
-        headers: item.headers,
-        type: item.type,
-        folder: "",
-      }], true);
+      let id = submitted.current.get(item.url);
+      if (id === undefined) {
+        const tasks = await createDownloadTasks([{
+          url: item.url,
+          name: item.name,
+          headers: item.headers,
+          type: item.type,
+          folder: "",
+        }], false);
+        if (!tasks.length) throw new Error("未创建下载任务，请检查下载列表");
+        id = tasks[0].id;
+        submitted.current.set(item.url, id);
+      } else if (!manual) {
+        return;
+      }
+      await startDownload(id);
+      message.success("下载任务已启动");
     } catch (error) {
-      submitted.current.delete(item.url);
-      message.error((error as Error).message);
+      message.error((error as Error).message || "下载失败，请重试");
+    } finally {
+      pending.current.delete(item.url);
     }
   });
 
@@ -99,10 +113,13 @@ export function BrowserView() {
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
       <div className="flex items-center gap-3 p-2">
-        <Switch checked={autoDownload} onChange={setAutoDownload} />
+        <Switch checked={autoDownload} onChange={(checked) => {
+          setAutoDownload(checked);
+          if (checked) for (const item of sources) void submitSource(item);
+        }} />
         <span>嗅探后自动下载</span>
         <Button size="sm" disabled={!sources.length} onClick={async () => {
-          for (const item of sources) await submitSource(item);
+          for (const item of sources) await submitSource(item, true);
         }}>下载全部已识别资源</Button>
       </div>
       {!sources.length ? (
@@ -111,7 +128,7 @@ export function BrowserView() {
         <Splitter className="flex h-full flex-1 gap-2">
           <Splitter.Panel>{renderContent()}</Splitter.Panel>
           <Splitter.Panel min="20%" max="70%" defaultSize={240}>
-            <BrowserViewPanel />
+            <BrowserViewPanel onDownload={(item) => void submitSource(item, true)} />
           </Splitter.Panel>
         </Splitter>
       )}

@@ -4,7 +4,7 @@ import {
   EditOutlined,
 } from "@ant-design/icons";
 import { useMemoizedFn } from "ahooks";
-import { Button as AntdButton, App } from "antd";
+import { Button as AntdButton } from "antd";
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
@@ -17,8 +17,6 @@ import {
   useBrowserStore,
 } from "@/store/browser";
 import { usePlatform } from "@/hooks/use-platform";
-import { createDownloadTasks } from "@/api/download-task";
-import { DownloadTask } from "@mediago/shared-common";
 
 interface SourceItemProps {
   item: SourceData;
@@ -86,7 +84,7 @@ const SourceItem = memo(function SourceItem({
   );
 });
 
-export function BrowserViewPanel() {
+export function BrowserViewPanel({ onDownload }: { onDownload: (item: SourceData) => void }) {
   const { sources } = useBrowserStore(useShallow(browserSourcesSelector));
   const { enableDocker } = useAppStore(useShallow(appStoreSelector));
   const { deleteSource, clearSources } = useBrowserStore(
@@ -94,7 +92,6 @@ export function BrowserViewPanel() {
   );
   const { t } = useTranslation();
   const { browser } = usePlatform();
-  const { message } = App.useApp();
 
   const handleClear = useMemoizedFn(() => {
     clearSources();
@@ -102,23 +99,6 @@ export function BrowserViewPanel() {
 
   const handleEdit = useMemoizedFn((items: SourceData[]) => {
     browser.showDownloadDialog(items);
-  });
-
-  const handleDownloadNow = useMemoizedFn(async (item: SourceData) => {
-    try {
-      const downloadTask: Omit<DownloadTask, "id"> = {
-        url: item.url,
-        name: item.name,
-        headers: item.headers,
-        type: item.type,
-        folder: "",
-      };
-      await createDownloadTasks([downloadTask], true);
-      // Badge increments via the "download-create" SSE event (see
-      // apps/ui/src/api/events.ts), so no local increase() call needed.
-    } catch (e) {
-      message.error((e as Error).message);
-    }
   });
 
   return (
@@ -135,7 +115,7 @@ export function BrowserViewPanel() {
           enableDocker={enableDocker}
           onDelete={deleteSource}
           onEdit={handleEdit}
-          onDownload={handleDownloadNow}
+          onDownload={onDownload}
         />
       ))}
     </div>
