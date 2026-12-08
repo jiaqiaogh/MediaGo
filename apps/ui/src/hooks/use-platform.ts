@@ -9,9 +9,13 @@ import type { PlatformApi } from "@mediago/shared-common";
 /**
  * Unwrap IPC response: { code, data, msg } → data
  */
-function unwrapIpcResult(result: unknown): unknown {
+function unwrapIpcResult(result: unknown, surfaceError: boolean): unknown {
   if (result && typeof result === "object" && "code" in result) {
-    return (result as Record<string, unknown>).data;
+    const response = result as Record<string, unknown>;
+    if (surfaceError && response.code !== 0) {
+      throw new Error(typeof response.message === "string" ? response.message : String(response.code));
+    }
+    return response.data;
   }
   return result;
 }
@@ -34,7 +38,7 @@ function shallowCopy(obj: Record<string, unknown>): Record<string, unknown> {
  * Function properties are wrapped to auto-unwrap {code,data,msg} responses.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function createUnwrapProxy(source: Record<string, unknown>): any {
+function createUnwrapProxy(source: Record<string, unknown>, surfaceError = false): any {
   const target = shallowCopy(source);
   const cache = new Map<string, unknown>();
   return new Proxy(target, {
@@ -46,7 +50,7 @@ function createUnwrapProxy(source: Record<string, unknown>): any {
 
       if (typeof val === "object" && !Array.isArray(val)) {
         // Namespace object — recurse
-        const sub = createUnwrapProxy(val as Record<string, unknown>);
+        const sub = createUnwrapProxy(val as Record<string, unknown>, surfaceError || prop === "update");
         cache.set(prop, sub);
         return sub;
       }
@@ -55,7 +59,7 @@ function createUnwrapProxy(source: Record<string, unknown>): any {
           const result = await (val as (...a: unknown[]) => Promise<unknown>)(
             ...args,
           );
-          return unwrapIpcResult(result);
+          return unwrapIpcResult(result, surfaceError);
         };
         cache.set(prop, wrapped);
         return wrapped;

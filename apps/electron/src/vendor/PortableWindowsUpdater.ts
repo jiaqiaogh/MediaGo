@@ -1,10 +1,11 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createWriteStream } from "node:fs";
-import { mkdtemp, open, rm } from "node:fs/promises";
+import { appendFile, mkdtemp, open, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { setTimeout as delay } from "node:timers/promises";
 
 const repository = "jiaqiaogh/MediaGo";
 const downloadBranch = "DownLoad";
@@ -67,6 +68,7 @@ $exeDirectory = [IO.Path]::GetDirectoryName($exe)
 $stagingDirectory = [IO.Path]::GetDirectoryName($staged)
 $backup = Join-Path $stagingDirectory 'previous.exe'
 $ready = Join-Path $stagingDirectory 'ready.txt'
+$helperReady = Join-Path $stagingDirectory 'helper-started.txt'
 $env:MEDIAGO_UPDATE_READY = $ready
 $log = Join-Path $exeDirectory 'MediaGo-update.log'
 
@@ -77,6 +79,7 @@ function Write-UpdateLog([string]$message) {
 
 try {
   Write-UpdateLog "Waiting for MediaGo PID $env:MEDIAGO_UPDATE_PID to exit."
+  [IO.File]::WriteAllText($helperReady, "ready")
   $old = Get-Process -Id ([int]$env:MEDIAGO_UPDATE_PID) -ErrorAction SilentlyContinue
   if ($old -and -not $old.WaitForExit(30000)) { throw 'MediaGo did not exit in time.' }
 
@@ -114,6 +117,7 @@ try {
   Write-UpdateLog "The new MediaGo main window confirmed startup."
   Remove-Item -LiteralPath $backup -Force
   Remove-Item -LiteralPath $ready -Force
+  Remove-Item -LiteralPath $helperReady -Force
   Remove-Item -LiteralPath $stagingDirectory -Force
   Write-UpdateLog "Removed the update package and backup."
 } catch {
@@ -243,18 +247,25 @@ export default class PortableWindowsUpdater {
   }
 
   async restart(): Promise<void> {
-    if (!this.staged || this.restarting) throw new Error("The update is not ready to restart.");
+    if (this.restarting) throw new Error("MediaGo is already restarting.");
+    const cwd = path.dirname(this.executable);
+    const log = path.join(cwd, "MediaGo-update.log");
+    await appendFile(log, `${new Date().toISOString()} Installation confirmed in MediaGo.\n`).catch(() => {});
+    if (!this.staged) throw new Error("The verified update package is not ready to restart.");
+    if (this.restarting) throw new Error("MediaGo is already restarting.");
     this.restarting = true;
     const powershell = path.win32.join(
       process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe",
     );
     try {
+      const helperReady = path.join(path.dirname(this.staged.file), "helper-started.txt");
+      await rm(helperReady, { force: true });
       const child = spawn(powershell, [
         "-NoProfile", "-NonInteractive", "-EncodedCommand",
         Buffer.from(restartScript, "utf16le").toString("base64"),
       ], {
         // Keep the helper outside the old launcher’s extraction directory.
-        cwd: path.dirname(this.executable),
+        cwd,
         detached: true,
         windowsHide: true,
         stdio: "ignore",
@@ -271,9 +282,19 @@ export default class PortableWindowsUpdater {
         child.once("spawn", resolve);
         child.once("error", reject);
       });
-      child.unref();
+      for (let attempt = 0; attempt < 100; attempt++) {
+        if (await stat(helperReady).then(() => true, () => false)) {
+          child.unref();
+          return;
+        }
+        if (child.exitCode !== null) break;
+        await delay(100);
+      }
+      child.kill();
+      throw new Error("The Windows update helper did not start. MediaGo was left open.");
     } catch (error) {
       this.restarting = false;
+      await appendFile(log, `${new Date().toISOString()} ${String(error)}\n`).catch(() => {});
       throw error;
     }
   }

@@ -64,6 +64,15 @@ jobs:
         env:
           APP_TD_APPID: ""
 
+      - name: Verify the packaged MediaGo EXE starts after replacement
+        shell: pwsh
+        run: |
+          $version = (Get-Content apps/electron/app/package.json -Raw | ConvertFrom-Json).version
+          $portable = @(Get-ChildItem "apps/electron/release/*-portable-*-x64-*.exe")
+          if ($portable.Count -ne 1) { throw "Expected one Windows x64 portable executable." }
+          node --experimental-transform-types apps/electron/tests/portable-update.windows.mjs $portable[0].FullName $version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Report Windows package sizes
         shell: pwsh
         run: |

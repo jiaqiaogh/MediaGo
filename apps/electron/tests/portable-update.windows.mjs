@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { restartScript } from "../src/vendor/PortableWindowsUpdater.ts";
 
+const [portable, packageVersion] = process.argv.slice(2);
 const root = await mkdtemp(path.join(os.tmpdir(), "MediaGo Update Test "));
 const staging = path.join(root, ".mediago-update-test");
 const original = path.join(root, "MediaGo.exe");
@@ -15,6 +16,7 @@ const launched = path.join(root, "new-version-launched");
 const oldPid = path.join(root, "old-electron.pid");
 const source = path.join(root, "fixture.go");
 
+let testedLauncher;
 await mkdir(staging);
 try {
   await writeFile(source, `package main
@@ -39,12 +41,14 @@ func main() {
   time.Sleep(time.Second)
 }
 `);
-  for (const [exe, version] of [[original, "old"], [staged, "new"]]) {
+  const binaries = portable ? [[original, "old"]] : [[original, "old"], [staged, "new"]];
+  for (const [exe, version] of binaries) {
     const build = spawnSync("go", ["build", "-ldflags", `-X main.version=${version}`, "-o", exe, source], {
       stdio: "inherit",
     });
     assert.equal(build.status, 0);
   }
+  if (portable) await copyFile(portable, staged);
   const hash = (data) => createHash("sha256").update(data).digest("hex");
   const expectedHash = hash(await readFile(staged));
   assert.notEqual(hash(await readFile(original)), expectedHash);
@@ -75,20 +79,24 @@ func main() {
       MEDIAGO_UPDATE_LAUNCHER_PID: String(old.pid),
       MEDIAGO_UPDATE_EXE: original,
       MEDIAGO_UPDATE_STAGED: staged,
-      MEDIAGO_UPDATE_EXPECT_VERSION: "new",
+      MEDIAGO_UPDATE_EXPECT_VERSION: packageVersion ?? "new",
       MEDIA_GO_TEST_LAUNCHED: launched,
     },
   });
   const [status] = await once(helper, "exit");
   const log = await readFile(path.join(root, "MediaGo-update.log"), "utf8");
+  testedLauncher = /Started the new portable launcher \(PID (\d+)\)/.exec(log)?.[1];
   assert.equal(status, 0, log);
   assert.equal(hash(await readFile(original)), expectedHash);
-  assert.equal(await readFile(launched, "utf8"), "new");
+  if (!portable) assert.equal(await readFile(launched, "utf8"), "new");
   await assert.rejects(readFile(staged), { code: "ENOENT" });
   await assert.rejects(readFile(path.join(staging, "previous.exe")), { code: "ENOENT" });
   assert.match(log, /Waiting for the old portable launcher/);
   assert.match(log, /Removed the update package and backup/);
   console.log("Windows portable update replaced the EXE, launched the replacement, and removed staging files.");
 } finally {
+  if (portable && testedLauncher) {
+    spawnSync("taskkill.exe", ["/PID", testedLauncher, "/T", "/F"], { windowsHide: true });
+  }
   await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 250 });
 }

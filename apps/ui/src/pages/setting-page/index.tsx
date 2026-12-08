@@ -188,8 +188,8 @@ const SettingPage: React.FC = () => {
       onOk: async () => {
         try {
           await update.install();
-        } catch {
-          message.error(t("updateInstallFailed"));
+        } catch (error) {
+          message.error(error instanceof Error ? `${t("updateInstallFailed")} ${error.message}` : t("updateInstallFailed"));
           setOpenUpdateModal(true);
         }
       },
@@ -207,8 +207,8 @@ const SettingPage: React.FC = () => {
       await update.startDownload();
       setUpdateDownloaded(true);
       handleInstallUpdate();
-    } catch {
-      message.error(t("updateDownloadFailed"));
+    } catch (error) {
+      message.error(error instanceof Error ? `${t("updateDownloadFailed")} ${error.message}` : t("updateDownloadFailed"));
     } finally {
       updateInProgress.current = false;
       setUpdateRunning(false);
@@ -223,9 +223,9 @@ const SettingPage: React.FC = () => {
     let available: boolean;
     try {
       available = await update.check();
-    } catch {
+    } catch (error) {
       setOpenUpdateModal(false);
-      message.error(t("updateCheckFailed"));
+      message.error(error instanceof Error ? `${t("updateCheckFailed")} ${error.message}` : t("updateCheckFailed"));
       return;
     } finally {
       setUploadChecking(false);
