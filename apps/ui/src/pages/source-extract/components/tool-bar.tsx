@@ -227,19 +227,15 @@ export function ToolBar({ page }: Props) {
         disabled={!store.url}
         icon={<SendIcon fill={iconColor} />}
       />
-      <IconButton
-        title={t("useCurrentUrl")}
+      <button
+        type="button"
+        className="flex shrink-0 items-center gap-1 whitespace-nowrap text-xs hover:opacity-70 disabled:cursor-not-allowed disabled:opacity-50"
         disabled={!store.url.trim() || probeRunning}
         onClick={() => useProbeStore.getState().setProbe({ template: store.url.trim() })}
-        icon={<SendIcon fill={iconColor} className="rotate-90" />}
-      />
-      {store.mode === PageMode.Browser && store.status !== BrowserStatus.Loading && (
-        <IconButton
-          title={t("closeSniffingPage")}
-          onClick={goHome}
-          icon={<CloseIcon fill={iconColor} />}
-        />
-      )}
+      >
+        <SendIcon fill={iconColor} className="h-4 w-4 rotate-90" />
+        {t("useCurrentUrl")}
+      </button>
       {page && (
         <IconButton
           title={t("mergeToMainWindow")}

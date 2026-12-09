@@ -172,10 +172,10 @@ export function BrowserView({ fallback }: { fallback?: ReactNode }) {
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
       {!isWeb && (
-        <div className="flex shrink-0 flex-wrap items-center gap-2 px-3 py-2">
-          <div className="flex max-w-full shrink-0 items-center gap-2">
+        <div className="shrink-0 px-3 py-2">
+          <div className="flex min-w-0 items-center gap-2">
             <input
-              className="min-w-0 max-w-full rounded border px-2"
+              className="min-w-0 rounded border px-2"
               style={{ width: addressWidth ?? "50%" }}
               placeholder="播放页网址，或用 {n} 代替集数"
               value={template}
@@ -184,19 +184,25 @@ export function BrowserView({ fallback }: { fallback?: ReactNode }) {
             />
             <div className="flex shrink-0 items-center gap-2">
               <input type="number" min={1} value={first} disabled={running}
-                onChange={(event) => setProbe({ first: Number(event.target.value) })} className="w-16 border" />
+                onChange={(event) => setProbe({ first: Number(event.target.value) })} className="w-12 border sm:w-16" />
               <span>至</span>
               <input type="number" min={first} value={last} disabled={running}
-                onChange={(event) => setProbe({ last: Number(event.target.value) })} className="w-16 border" />
+                onChange={(event) => setProbe({ last: Number(event.target.value) })} className="w-12 border sm:w-16" />
+            </div>
+            <Button className="shrink-0 whitespace-nowrap" size="sm" disabled={running} onClick={runEpisodes}>
+              开始探测
+            </Button>
+            <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
+              <Switch checked={autoDownload} disabled={running} onChange={setAutoDownload} />
+              <span>自动下载</span>
             </div>
           </div>
-          <Switch checked={autoDownload} disabled={running} onChange={setAutoDownload} />
-          <span>自动下载</span>
-          <Button size="sm" disabled={running} onClick={runEpisodes}>
-            {template.includes("{n}") ? "后台批量探测" : "后台探测"}
-          </Button>
-          {running && <Button size="sm" onClick={cancelProbe}>停止探测</Button>}
-          <span>{progress}</span>
+          {(running || progress) && (
+            <div className="mt-1 flex items-center gap-2">
+              {running && <Button size="sm" onClick={cancelProbe}>停止探测</Button>}
+              <span>{progress}</span>
+            </div>
+          )}
         </div>
       )}
       <Splitter className="min-h-0 min-w-0 flex-1">
