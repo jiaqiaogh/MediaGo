@@ -32,11 +32,6 @@ export default class WebviewController implements Controller {
     this.webview.setBounds(bounds);
   }
 
-  @handle(IPC.browser.hideVideos)
-  async hideVideos() {
-    await this.webview.hideVideos();
-  }
-
   @handle(IPC.browser.probeSource)
   async probeSource(event: IpcMainEvent, url: string) {
     return this.webview.probeSource(event.sender, url);

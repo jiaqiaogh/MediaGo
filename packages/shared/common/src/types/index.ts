@@ -343,7 +343,6 @@ export interface ContextMenuItem {
 
 export interface PlatformApi {
   browser: {
-    hideVideos(): Promise<void>;
     probeSource(url: string): Promise<{
       url: string;
       documentURL: string;

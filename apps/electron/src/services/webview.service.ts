@@ -248,24 +248,6 @@ export default class WebviewService {
     if (width > viewport + 2) contents.setZoomFactor(Math.max(0.25, viewport / width));
   }
 
-  async hideVideos(): Promise<void> {
-    const contents = this.view?.webContents;
-    if (!contents) return;
-    const root = contents.mainFrame;
-    await Promise.allSettled(root.framesInSubtree.map((frame) => frame.executeJavaScript(`
-      (() => {
-        if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
-        if (document.pictureInPictureElement) void document.exitPictureInPicture().catch(() => {});
-        for (const video of document.querySelectorAll("video")) video.pause();
-        const style = document.createElement("style");
-        style.id = "mediago-hide-page-videos";
-        if (document.getElementById(style.id)) return;
-        style.textContent = "video { visibility: hidden !important; }";
-        (document.head || document.documentElement).append(style);
-      })();
-    `)));
-  }
-
   setBackgroundColor(color: string): void {
     if (!this.view) return;
     this.view.setBackgroundColor(color);

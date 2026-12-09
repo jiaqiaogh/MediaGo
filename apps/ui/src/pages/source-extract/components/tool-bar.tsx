@@ -1,7 +1,7 @@
 import { EyeInvisibleOutlined } from "@ant-design/icons";
 import { useMemoizedFn } from "ahooks";
 import { Input, Tooltip } from "antd";
-import { type KeyboardEvent, useMemo } from "react";
+import { type KeyboardEvent, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
 import {
@@ -28,6 +28,7 @@ import {
   PageMode,
   setBrowserSelector,
   useBrowserStore,
+  useProbeStore,
 } from "@/store/browser";
 import { themeSelector, useSessionStore } from "@/store/session";
 import { cn, getFavIcon } from "@/utils";
@@ -49,6 +50,27 @@ export function ToolBar({ page }: Props) {
   const appStore = useAppStore(useShallow(appStoreSelector));
   const { setAppStore } = useAppStore(useShallow(setAppStoreSelector));
   const { t } = useTranslation();
+
+  const address = useRef<HTMLDivElement>(null);
+  const probeRunning = useProbeStore((state) => state.running);
+  const hasProbe = useProbeStore((state) => Boolean(state.template || state.progress));
+  const hasSources = useBrowserStore((state) => state.sources.length > 0);
+  useEffect(() => {
+    const element = address.current;
+    if (!element) return;
+    const measure = () => useProbeStore.getState().setAddressWidth(element.getBoundingClientRect().width);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  const resetAtHome = useMemoizedFn(() => {
+    useProbeStore.getState().resetProbe();
+    useBrowserStore.getState().clearSources();
+    void browser.cancelSourceProbe();
+    void goHome();
+  });
 
   const disabled =
     store.status !== BrowserStatus.Loaded || store.mode !== PageMode.Browser;
@@ -135,9 +157,9 @@ export function ToolBar({ page }: Props) {
         }
       />
       <IconButton
-        disabled={disabled}
+        disabled={!store.url && !hasProbe && !hasSources}
         title={t("home")}
-        onClick={goHome}
+        onClick={resetAtHome}
         icon={<HomeIcon fill={iconColor} />}
       />
       <IconButton
@@ -176,32 +198,40 @@ export function ToolBar({ page }: Props) {
           )
         }
       />
-      <Input
-        key="url-input"
-        value={store.url}
-        onChange={(e) => {
-          const url = e.target.value;
-          setBrowserStore({ url });
-        }}
-        onFocus={(e) => {
-          e.target.select();
-        }}
-        onKeyDown={onInputKeyDown}
-        onContextMenu={onInputContextMenu}
-        placeholder={t("pleaseEnterUrl")}
-        prefix={
-          appStore.privacy ? (
-            <Tooltip placement="top" title={t("privacy")}>
-              <EyeInvisibleOutlined />
-            </Tooltip>
-          ) : undefined
-        }
-      />
+      <div ref={address} className="min-w-0 flex-1">
+        <Input
+          key="url-input"
+          value={store.url}
+          onChange={(e) => {
+            const url = e.target.value;
+            setBrowserStore({ url });
+          }}
+          onFocus={(e) => {
+            e.target.select();
+          }}
+          onKeyDown={onInputKeyDown}
+          onContextMenu={onInputContextMenu}
+          placeholder={t("pleaseEnterUrl")}
+          prefix={
+            appStore.privacy ? (
+              <Tooltip placement="top" title={t("privacy")}>
+                <EyeInvisibleOutlined />
+              </Tooltip>
+            ) : undefined
+          }
+        />
+      </div>
       <IconButton
         title={t("visit")}
         onClick={onClickEnter}
         disabled={!store.url}
         icon={<SendIcon fill={iconColor} />}
+      />
+      <IconButton
+        title={t("useCurrentUrl")}
+        disabled={!store.url.trim() || probeRunning}
+        onClick={() => useProbeStore.getState().setProbe({ template: store.url.trim() })}
+        icon={<SendIcon fill={iconColor} className="rotate-90" />}
       />
       {store.mode === PageMode.Browser && store.status !== BrowserStatus.Loading && (
         <IconButton
@@ -209,11 +239,6 @@ export function ToolBar({ page }: Props) {
           onClick={goHome}
           icon={<CloseIcon fill={iconColor} />}
         />
-      )}
-      {store.mode === PageMode.Browser && store.status === BrowserStatus.Loaded && (
-        <button type="button" className="shrink-0 text-xs" onClick={() => void browser.hideVideos()}>
-          {t("hidePageVideos")}
-        </button>
       )}
       {page && (
         <IconButton

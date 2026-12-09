@@ -1,6 +1,6 @@
 import { useMemoizedFn } from "ahooks";
 import { App, Empty, Space, Spin, Splitter, Switch } from "antd";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect } from "react";
 import { createDownloadTasks, startDownload } from "@/api/download-task";
 import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
@@ -16,8 +16,12 @@ import {
   setBrowserSelector,
   type SourceData,
   useBrowserStore,
+  useProbeStore,
 } from "@/store/browser";
 import { BrowserViewPanel } from "./browser-view-panel";
+
+const submitted = new Map<string, number>();
+const pending = new Set<string>();
 
 export function BrowserView({ fallback }: { fallback?: ReactNode }) {
   const { browser, on, off } = usePlatform();
@@ -30,26 +34,15 @@ export function BrowserView({ fallback }: { fallback?: ReactNode }) {
   const { addSource } = useBrowserStore(useShallow(setBrowserSelector));
   const { t } = useTranslation();
   const { message } = App.useApp();
-  const [template, setTemplate] = useState("");
-  const [first, setFirst] = useState(1);
-  const [last, setLast] = useState(40);
-  const [batchDownload, setBatchDownload] = useState(true);
-  const [progress, setProgress] = useState("");
-  const [sourcesHidden, setSourcesHidden] = useState(false);
-  const [running, setRunning] = useState(false);
-  const stop = useRef(false);
-  const active = useRef(false);
-  const submitted = useRef(new Map<string, number>());
-  const pending = useRef(new Set<string>());
-
+  const { template, first, last, progress, running, autoDownload, addressWidth, setProbe, setAutoDownload } = useProbeStore();
   const submitSource = useMemoizedFn(async (item: SourceData, manual = false, autoStart = true) => {
-    if (pending.current.has(item.url)) {
+    if (pending.has(item.url)) {
       if (manual) message.info("正在提交下载任务");
       return;
     }
-    pending.current.add(item.url);
+    pending.add(item.url);
     try {
-      let id = submitted.current.get(item.url);
+      let id = submitted.get(item.url);
       if (id === undefined) {
         const tasks = await createDownloadTasks([{
           url: item.url,
@@ -60,7 +53,7 @@ export function BrowserView({ fallback }: { fallback?: ReactNode }) {
         }], false);
         if (!tasks.length) throw new Error("未创建下载任务，请检查下载列表");
         id = tasks[0].id;
-        submitted.current.set(item.url, id);
+        submitted.set(item.url, id);
       } else if (!manual) {
         return;
       }
@@ -69,12 +62,12 @@ export function BrowserView({ fallback }: { fallback?: ReactNode }) {
     } catch (error) {
       message.error((error as Error).message || "下载失败，请重试");
     } finally {
-      pending.current.delete(item.url);
+      pending.delete(item.url);
     }
   });
 
   const runEpisodes = useMemoizedFn(async () => {
-    if (active.current) return;
+    if (useProbeStore.getState().running) return;
     let selected: { episode: number; url: string }[];
     const batch = template.includes("{n}");
     try {
@@ -95,39 +88,40 @@ export function BrowserView({ fallback }: { fallback?: ReactNode }) {
       message.warning((error as Error).message);
       return;
     }
-    active.current = true;
-    stop.current = false;
-    setRunning(true);
+    const runId = useProbeStore.getState().runId;
+    const isCurrent = () => useProbeStore.getState().runId === runId;
+    const isRunning = () => isCurrent() && useProbeStore.getState().running;
+    setProbe({ running: true });
     let missed = 0;
     try {
-      for (let i = 0; i < selected.length && !stop.current; i++) {
+      for (let i = 0; i < selected.length && isRunning(); i++) {
         const ep = selected[i];
-        setProgress(batch ? `${i + 1}/${selected.length} 第${ep.episode}集` : "正在后台探测");
+        setProbe({ progress: batch ? `${i + 1}/${selected.length} 第${ep.episode}集` : "正在后台探测" });
         const result = await browser.probeSource(ep.url).catch(() => null);
-        if (stop.current) break;
+        if (!isRunning()) break;
         if (result) {
           const item = { ...result, id: 0 };
           addSource(item);
-          setSourcesHidden(false);
-          if (batch) await submitSource(item, false, batchDownload);
+          if (batch) await submitSource(item, false, autoDownload);
         } else {
           missed++;
         }
       }
-      setProgress(stop.current ? "已停止" : batch
-        ? `探测结束，未识别 ${missed} 集`
-        : missed ? "未识别到资源" : "已识别到资源");
+      if (isRunning()) {
+        setProbe({ progress: batch
+          ? `探测结束，未识别 ${missed} 集`
+          : missed ? "未识别到资源" : "已识别到资源" });
+      }
     } finally {
-      active.current = false;
-      setRunning(false);
+      if (isCurrent()) setProbe({ running: false });
     }
   });
   const cancelProbe = useMemoizedFn(() => {
-    if (!active.current) return;
-    stop.current = true;
+    const state = useProbeStore.getState();
+    if (!state.running) return;
+    useProbeStore.setState({ running: false, runId: state.runId + 1, progress: "已停止" });
     void browser.cancelSourceProbe();
   });
-  useEffect(() => () => cancelProbe(), [cancelProbe]);
 
   const onSourceDetected = useMemoizedFn((...args: unknown[]) => {
     const item = args[1] as SourceData;
@@ -177,32 +171,41 @@ export function BrowserView({ fallback }: { fallback?: ReactNode }) {
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-      {!isWeb && <div className="flex shrink-0 flex-wrap items-center gap-2 p-2">
-        <input className="min-w-48 flex-1 border px-2" placeholder="播放页网址，或用 {n} 代替集数" value={template} disabled={running} onChange={e => setTemplate(e.target.value)} />
-        <Button size="sm" disabled={running} onClick={() => setTemplate(url)}>使用当前网址</Button>
-        {template.includes("{n}") && <>
-        <input type="number" min={1} value={first} disabled={running} onChange={e => setFirst(Number(e.target.value))} className="w-16 border" />
-        <span>至</span>
-        <input type="number" min={first} value={last} disabled={running} onChange={e => setLast(Number(e.target.value))} className="w-16 border" />
-        <Switch checked={batchDownload} disabled={running} onChange={setBatchDownload} />
-        <span>自动下载</span>
-        </>}
-        <Button size="sm" disabled={running} onClick={runEpisodes}>{template.includes("{n}") ? "后台批量探测" : "后台探测"}</Button>
-        {running && <Button size="sm" onClick={cancelProbe}>停止探测</Button>}
-        <span>{progress}</span>
-        {sources.length > 0 && (
-          <Button size="sm" onClick={() => setSourcesHidden(!sourcesHidden)}>
-            {t(sourcesHidden ? "showSniffedVideos" : "hideSniffedVideos")}
+      {!isWeb && (
+        <div className="flex shrink-0 flex-wrap items-center gap-2 px-3 py-2">
+          <div className="flex max-w-full shrink-0 items-center gap-2">
+            <input
+              className="min-w-0 max-w-full rounded border px-2"
+              style={{ width: addressWidth ?? "50%" }}
+              placeholder="播放页网址，或用 {n} 代替集数"
+              value={template}
+              disabled={running}
+              onChange={(event) => setProbe({ template: event.target.value })}
+            />
+            <div className="flex shrink-0 items-center gap-2">
+              <input type="number" min={1} value={first} disabled={running}
+                onChange={(event) => setProbe({ first: Number(event.target.value) })} className="w-16 border" />
+              <span>至</span>
+              <input type="number" min={first} value={last} disabled={running}
+                onChange={(event) => setProbe({ last: Number(event.target.value) })} className="w-16 border" />
+            </div>
+          </div>
+          <Switch checked={autoDownload} disabled={running} onChange={setAutoDownload} />
+          <span>自动下载</span>
+          <Button size="sm" disabled={running} onClick={runEpisodes}>
+            {template.includes("{n}") ? "后台批量探测" : "后台探测"}
           </Button>
-        )}
-      </div>}
+          {running && <Button size="sm" onClick={cancelProbe}>停止探测</Button>}
+          <span>{progress}</span>
+        </div>
+      )}
       <Splitter className="min-h-0 min-w-0 flex-1">
         <Splitter.Panel>
           <div className="flex h-full min-h-0 min-w-0 flex-col">
             {renderContent()}
           </div>
         </Splitter.Panel>
-        {sources.length > 0 && !sourcesHidden && (
+        {sources.length > 0 && (
           <Splitter.Panel min="20%" max="60%" defaultSize={240}>
             <BrowserViewPanel onDownload={(item) => void submitSource(item, true)} />
           </Splitter.Panel>

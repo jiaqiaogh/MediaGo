@@ -60,7 +60,6 @@ export const useBrowserStore = create<BrowserStore & Actions>()(
           state.url = url;
           state.mode = PageMode.Browser;
           state.status = BrowserStatus.Loading;
-          state.sources = [];
           state.errMsg = "";
           state.errCode = 0;
         }),
@@ -134,3 +133,29 @@ export const setBrowserSelector = (state: BrowserStore & Actions) => {
     clearSources: state.clearSources,
   };
 };
+
+const batchAutoDownloadKey = "mediago.batchAutoDownload";
+const initialProbe = { template: "", first: 1, last: 40, progress: "", running: false };
+
+type ProbeState = typeof initialProbe & {
+  addressWidth?: number;
+  autoDownload: boolean;
+  runId: number;
+  setProbe: (values: Partial<typeof initialProbe>) => void;
+  setAddressWidth: (width: number) => void;
+  setAutoDownload: (value: boolean) => void;
+  resetProbe: () => void;
+};
+
+export const useProbeStore = create<ProbeState>((set) => ({
+  ...initialProbe,
+  autoDownload: globalThis.localStorage?.getItem(batchAutoDownloadKey) !== "false",
+  runId: 0,
+  setProbe: (values) => set(values),
+  setAddressWidth: (width) => set({ addressWidth: width }),
+  setAutoDownload: (value) => {
+    set({ autoDownload: value });
+    globalThis.localStorage?.setItem(batchAutoDownloadKey, String(value));
+  },
+  resetProbe: () => set((state) => ({ ...initialProbe, runId: state.runId + 1 })),
+}));
