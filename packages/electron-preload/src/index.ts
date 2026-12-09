@@ -22,6 +22,12 @@ const apiKey = "electron";
 const electronApi: PlatformApi = {
   browser: {
     hideVideos() { return ipcRenderer.invoke(IPC.browser.hideVideos); },
+    probeSource(url: string) {
+      return ipcRenderer.invoke(IPC.browser.probeSource, url);
+    },
+    cancelSourceProbe() {
+      return ipcRenderer.invoke(IPC.browser.cancelSourceProbe);
+    },
     episodeLinks() { return ipcRenderer.invoke(IPC.browser.episodeLinks); },
     loadURL(url: string): Promise<void> {
       return ipcRenderer.invoke(IPC.browser.loadURL, url);

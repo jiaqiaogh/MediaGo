@@ -37,6 +37,16 @@ export default class WebviewController implements Controller {
     await this.webview.hideVideos();
   }
 
+  @handle(IPC.browser.probeSource)
+  async probeSource(event: IpcMainEvent, url: string) {
+    return this.webview.probeSource(event.sender, url);
+  }
+
+  @handle(IPC.browser.cancelSourceProbe)
+  async cancelSourceProbe(event: IpcMainEvent) {
+    this.webview.cancelSourceProbe(event.sender);
+  }
+
   @handle(IPC.browser.episodeLinks)
   async episodeLinks() { return this.webview.episodeLinks(); }
 

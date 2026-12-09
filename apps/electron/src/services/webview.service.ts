@@ -25,6 +25,8 @@ import BrowserWindow from "../windows/browser.window";
 import MainWindow from "../windows/main.window";
 import { SniffingHelper, type SourceParams } from "./sniffing-helper.service";
 
+import { backgroundSniff, stopBackgroundSniff } from "./background-sniff";
+
 const require = createRequire(import.meta.url);
 
 const preload = require.resolve("@mediago/electron-preload");
@@ -152,6 +154,18 @@ export default class WebviewService {
     // Previously addDownloadTask was called here; now handled by Go server
     this.window?.webContents.send("browser:sourceDetected", item);
   };
+
+  probeSource(sender: Electron.WebContents, url: string) {
+    const { isMobile, useProxy, proxy } = this.configCache.store;
+    const rules = useProxy && proxy
+      ? (/^https?:\/\//i.test(proxy) ? proxy : `http://${proxy}`)
+      : "";
+    return backgroundSniff(sender, url, isMobile, rules);
+  }
+
+  cancelSourceProbe(sender: Electron.WebContents) {
+    stopBackgroundSniff(sender);
+  }
 
   async episodeLinks(): Promise<{ episode: number; url: string }[]> {
     if (!this.view) return [];

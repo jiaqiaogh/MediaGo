@@ -1,12 +1,13 @@
 import { useMemoizedFn } from "ahooks";
 import { App, Empty, Space, Spin, Splitter, Switch } from "antd";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { createDownloadTasks, startDownload } from "@/api/download-task";
 import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
 import { Button } from "@/components/ui/button";
 import WebView from "@/components/web-view";
 import { useBrowserActions } from "@/hooks/use-browser-actions";
+import { isWeb } from "@/utils";
 import { usePlatform } from "@/hooks/use-platform";
 import {
   BrowserStatus,
@@ -18,8 +19,8 @@ import {
 } from "@/store/browser";
 import { BrowserViewPanel } from "./browser-view-panel";
 
-export function BrowserView() {
-  const { on, off } = usePlatform();
+export function BrowserView({ fallback }: { fallback?: ReactNode }) {
+  const { browser, on, off } = usePlatform();
   const { goto, goHome } = useBrowserActions();
   const { status, errMsg, errCode } = useBrowserStore(
     useShallow(browserErrorSelector),
@@ -75,13 +76,19 @@ export function BrowserView() {
   const runEpisodes = useMemoizedFn(async () => {
     if (active.current) return;
     let selected: { episode: number; url: string }[];
+    const batch = template.includes("{n}");
     try {
-      if (!template.includes("{n}")) throw new Error("请用 {n} 替换网址中的集数");
-      if (!Number.isSafeInteger(first) || !Number.isSafeInteger(last) || first < 1 || last < first || last - first >= 1000) throw new Error("请输入有效集数范围，每次最多1000集");
-      selected = Array.from({ length: last - first + 1 }, (_, i) => {
-        const episode = first + i;
+      if (batch && (!Number.isSafeInteger(first) || !Number.isSafeInteger(last) ||
+          first < 1 || last < first || last - first >= 1000)) {
+        throw new Error("请输入有效集数范围，每次最多1000集");
+      }
+      const count = batch ? last - first + 1 : 1;
+      selected = Array.from({ length: count }, (_, index) => {
+        const episode = batch ? first + index : 1;
         const u = new URL(template.trim().replaceAll("{n}", String(episode)));
-        if (!["http:", "https:"].includes(u.protocol)) throw new Error("仅支持 HTTP/HTTPS 网址");
+        if (!["http:", "https:"].includes(u.protocol) || u.username || u.password) {
+          throw new Error("请输入有效的 HTTP 或 HTTPS 网址");
+        }
         return { episode, url: u.href };
       });
     } catch (error) {
@@ -95,40 +102,32 @@ export function BrowserView() {
     try {
       for (let i = 0; i < selected.length && !stop.current; i++) {
         const ep = selected[i];
-        setProgress((i + 1) + "/" + selected.length + " 第" + ep.episode + "集");
-        goto(ep.url);
-        let item: SourceData | undefined;
-        for (let j = 0; j < 60 && !stop.current; j++) {
-          await new Promise(resolve => setTimeout(resolve, 500));
-          const matches = useBrowserStore.getState().sources.filter(source => {
-            try {
-              const a = new URL(source.documentURL);
-              const b = new URL(ep.url);
-              a.hash = "";
-              b.hash = "";
-              return a.href === b.href;
-            } catch { return false; }
-          });
-          item = matches.find(source => {
-            try { return /\/master\.m3u8$/i.test(new URL(source.url).pathname); }
-            catch { return false; }
-          }) ?? matches.find(source => {
-            try { return /\.m3u8$/i.test(new URL(source.url).pathname); }
-            catch { return false; }
-          }) ?? matches[0];
-          if (item) break;
-        }
+        setProgress(batch ? `${i + 1}/${selected.length} 第${ep.episode}集` : "正在后台探测");
+        const result = await browser.probeSource(ep.url).catch(() => null);
         if (stop.current) break;
-        if (item) await submitSource(item, false, batchDownload);
-        else missed++;
+        if (result) {
+          const item = { ...result, id: 0 };
+          addSource(item);
+          setSourcesHidden(false);
+          if (batch) await submitSource(item, false, batchDownload);
+        } else {
+          missed++;
+        }
       }
-      setProgress((stop.current ? "已停止" : "探测结束") + "，未识别 " + missed + " 集");
+      setProgress(stop.current ? "已停止" : batch
+        ? `探测结束，未识别 ${missed} 集`
+        : missed ? "未识别到资源" : "已识别到资源");
     } finally {
       active.current = false;
       setRunning(false);
     }
   });
-  useEffect(() => () => { stop.current = true; }, []);
+  const cancelProbe = useMemoizedFn(() => {
+    if (!active.current) return;
+    stop.current = true;
+    void browser.cancelSourceProbe();
+  });
+  useEffect(() => () => cancelProbe(), [cancelProbe]);
 
   const onSourceDetected = useMemoizedFn((...args: unknown[]) => {
     const item = args[1] as SourceData;
@@ -144,6 +143,7 @@ export function BrowserView() {
   }, []);
 
   const renderContent = useMemoizedFn(() => {
+    if (fallback) return fallback;
     // Loading or Loaded: show the WebView so the native WebContentsView is visible
     if (status === BrowserStatus.Loading || status === BrowserStatus.Loaded) {
       return (
@@ -177,23 +177,25 @@ export function BrowserView() {
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-      <div className="flex shrink-0 flex-wrap items-center gap-2 p-2">
-        <input className="min-w-48 flex-1 border px-2" placeholder="网址模板，例如 https://example.com/play/{n}" value={template} disabled={running} onChange={e => setTemplate(e.target.value)} />
+      {!isWeb && <div className="flex shrink-0 flex-wrap items-center gap-2 p-2">
+        <input className="min-w-48 flex-1 border px-2" placeholder="播放页网址，或用 {n} 代替集数" value={template} disabled={running} onChange={e => setTemplate(e.target.value)} />
         <Button size="sm" disabled={running} onClick={() => setTemplate(url)}>使用当前网址</Button>
+        {template.includes("{n}") && <>
         <input type="number" min={1} value={first} disabled={running} onChange={e => setFirst(Number(e.target.value))} className="w-16 border" />
         <span>至</span>
         <input type="number" min={first} value={last} disabled={running} onChange={e => setLast(Number(e.target.value))} className="w-16 border" />
         <Switch checked={batchDownload} disabled={running} onChange={setBatchDownload} />
         <span>自动下载</span>
-        <Button size="sm" disabled={running} onClick={runEpisodes}>开始批量探测</Button>
-        {running && <Button size="sm" onClick={() => { stop.current = true; }}>停止探测</Button>}
+        </>}
+        <Button size="sm" disabled={running} onClick={runEpisodes}>{template.includes("{n}") ? "后台批量探测" : "后台探测"}</Button>
+        {running && <Button size="sm" onClick={cancelProbe}>停止探测</Button>}
         <span>{progress}</span>
         {sources.length > 0 && (
           <Button size="sm" onClick={() => setSourcesHidden(!sourcesHidden)}>
             {t(sourcesHidden ? "showSniffedVideos" : "hideSniffedVideos")}
           </Button>
         )}
-      </div>
+      </div>}
       <Splitter className="min-h-0 min-w-0 flex-1">
         <Splitter.Panel>
           <div className="flex h-full min-h-0 min-w-0 flex-col">

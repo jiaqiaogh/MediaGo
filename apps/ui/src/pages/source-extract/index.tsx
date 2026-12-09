@@ -114,7 +114,7 @@ const SourceExtract: FC<SourceExtractProps> = ({ page = false }) => {
     >
       <ToolBar page={page} />
       <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
-        {mode === PageMode.Browser ? <BrowserView /> : <FavoriteList />}
+        <BrowserView fallback={mode === PageMode.Browser ? undefined : <FavoriteList />} />
       </div>
     </PageContainer>
   );

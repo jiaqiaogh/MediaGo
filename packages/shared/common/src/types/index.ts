@@ -344,6 +344,14 @@ export interface ContextMenuItem {
 export interface PlatformApi {
   browser: {
     hideVideos(): Promise<void>;
+    probeSource(url: string): Promise<{
+      url: string;
+      documentURL: string;
+      name: string;
+      type: DownloadType;
+      headers?: string;
+    } | null>;
+    cancelSourceProbe(): Promise<void>;
     episodeLinks(): Promise<{ episode: number; url: string }[]>;
     loadURL(url: string): Promise<void>;
     back(): Promise<boolean>;

@@ -5,6 +5,8 @@
 export const IPC = {
   browser: {
     hideVideos: "browser.hideVideos",
+    probeSource: "browser.probeSource",
+    cancelSourceProbe: "browser.cancelSourceProbe",
     episodeLinks: "browser.episodeLinks",
     loadURL: "browser.loadURL",
     back: "browser.back",
