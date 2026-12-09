@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
 import { CHANGE_PAGE } from "@/const";
 import { setAppStoreSelector, useAppStore } from "@/store/app";
+import { useSessionStore } from "@/store/session";
 import { tdApp } from "@/utils";
 import { AppHeader } from "./app-header";
 import { AppSideBar } from "./app-side-bar";
@@ -17,19 +18,30 @@ const App: FC = () => {
   const navigate = useNavigate();
   const { t } = useTranslation();
   const { modal } = AntdApp.useApp();
-  const { on, off } = usePlatform();
+  const { browser, on, off } = usePlatform();
   const offeredVersions = useRef(new Set<string>());
 
-  const offerUpdate = useMemoizedFn((_event: unknown, version: unknown) => {
+  const offerUpdate = useMemoizedFn(async (_event: unknown, version: unknown) => {
     if (typeof version !== "string" || offeredVersions.current.has(version) ||
+        useSessionStore.getState().updateOfferOpen ||
         !useAppStore.getState().autoUpgrade) return;
 
     offeredVersions.current.add(version);
+    useSessionStore.setState({ updateOfferOpen: true });
+    try {
+      await browser.hide();
+    } catch (error) {
+      useSessionStore.setState({ updateOfferOpen: false });
+      offeredVersions.current.delete(version);
+      console.error("Failed to hide the browser for the update prompt", error);
+      return;
+    }
     modal.confirm({
       title: `${t("updateAvailable")} · ${version}`,
       content: t("updatePrompt"),
       okText: t("update"),
       cancelText: t("updateLater"),
+      afterClose: () => useSessionStore.setState({ updateOfferOpen: false }),
       onOk: () => navigate("/settings?checkUpdate=download"),
     });
   });

@@ -5,6 +5,7 @@ type State = {
   updateAvailable: boolean;
   updateChecking: boolean;
   updateVersion?: string;
+  updateOfferOpen: boolean;
 
   // theme
   theme: "light" | "dark";
@@ -22,6 +23,7 @@ export const useSessionStore = create<State & Actions>()(
   immer((set) => ({
     updateAvailable: false,
     updateChecking: true,
+    updateOfferOpen: false,
     theme: "light",
     setUpdateAvailable: (available, version) => {
       set((state) => {
